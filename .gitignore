@@ -1,0 +1,29 @@
+dist/
+tools/.compiler/
+*.log
+*.pdb
+.vs/
+obj/
+bin/
+selftest-out.txt
+
+# never commit credentials
+_tok*
+*.tmp
+
+# editor backups
+*.bak
+
+# verification tool binaries (built by tests\deep\run.ps1 / manually)
+tests/deep/Harness.exe
+tools/shoot/Shoot.exe
+
+# scratch scripts
+_notes.md
+_rel.py
+_e2e.ps1
+_*.py
+_*.ps1
+
+# IDE 配置
+.idea/
