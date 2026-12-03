@@ -13,13 +13,13 @@ namespace EAgentX.Util
 		public const string Name = "SAgentTF";
 
 		/// <summary>作者 GitHub 用户名。</summary>
-		public const string Author = "JinBiLianShao";
+		public const string Author = "jinbilianshao99";
 
 		/// <summary>作者联系邮箱。</summary>
 		public const string Email = "2013182991@qq.com";
 
 		/// <summary>项目主页。</summary>
-		public const string Homepage = "https://github.com/JinBiLianShao/SAgentTF";
+		public const string Homepage = "https://github.com/jinbilianshao99/SAgentTF";
 
 		private static string CachedVersion;
 

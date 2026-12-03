@@ -1,6 +1,6 @@
 # SAgentTF
 
-> 基于 [JinBiLianShao/EAgentX-tf](https://github.com/JinBiLianShao/EAgentX-tf) 重设计，目标网页从 **DeepSeek** 换成 **ChatGPT（chatgpt.com / chat.openai.com）**。
+> 基于 [jinbilianshao99/EAgentX-tf](https://github.com/jinbilianshao99/EAgentX-tf) 重设计，目标网页从 **DeepSeek** 换成 **ChatGPT（chatgpt.com / chat.openai.com）**。
 > 保留 EAgentX-tf 的核心思想：**把文件创建 / 写入 / 逐行改写从 PowerShell 里剥离出来，交给内置的 `tf.exe` 行编辑器**，绕开单条命令 4000 字符上限。
 
 ---
@@ -90,7 +90,7 @@ SAgentTF 沿用 EAgentX-tf 的两把钥匙：
 
 本软件仅供技术学习与交流。通过 Chrome DevTools Protocol 操作 ChatGPT 网页版，可能与平台服务条款冲突；账号被限流、警告、封禁等风险由使用者自行承担。作者不承担任何直接或间接责任。
 
-本 fork 基于 GPL-3.0 项目 YaoGaoChaoLe/EAgent 及 JinBiLianShao/EAgentX-tf，按 GPL-3.0 发布。
+本 fork 基于 GPL-3.0 项目 YaoGaoChaoLe/EAgent 及 jinbilianshao99/EAgentX-tf，按 GPL-3.0 发布。
 
 
 
