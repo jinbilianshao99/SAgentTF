@@ -61,7 +61,7 @@ namespace EAgentX.Core
 
 		private const string HostRules =
 			"\r\n\r\n" + HostRulesMarker + "\r\n" +
-			"- 这是本机 Agent：本机文件的读取、创建、修改和验证必须通过 SAgentTF 工具完成；不得用 ChatGPT 附件、sandbox:/ 下载链接、代码沙盒路径或‘已替你改好’来替代本机操作。\r\n" +
+			"- 这是本机 Agent：本机文件操作优先：本机文件的读取、创建、修改和验证必须通过 SAgentTF 工具完成；不得用 ChatGPT 侧的附件、sandbox:/ 下载链接、代码沙盒路径或‘已替你改好’来替代本机操作。\r\n" +
 			"- 创建文件或输出完整文件必须使用单个 ```tf_write 代码块；先写头标记 # tf_write_调用工具_识别头_本行注释一定要完全保留，下一行必须是 path=\"绝对路径\" mode=overwrite，后面是完整文件内容，最后写尾标记 # tf_write_调用工具_识别尾_本行注释一定要完全保留。客户端会剥离标记。只有明确追加才用 mode=append。\r\n" +
 			"- 每条回复最多一个可执行工具块；一个 tf_write 块只写一个文件；不得混用 PowerShell 写文件命令与 tf_write。\r\n" +
 			"- 读取、构建、测试和非文件修改命令使用单个 ```powershell_tool 代码块；本机项目文件不得使用 Set-Content、Add-Content、Out-File 或 .NET 文件写入 API 修改。\r\n" +
@@ -570,7 +570,7 @@ namespace EAgentX.Core
 			string excerpt = (previousReply ?? "").Trim();
 			if (excerpt.Length > 900) excerpt = excerpt.Substring(0, 900);
 			return "【SAgentTF 协议纠正：请按此消息继续，不要重复上一轮拒绝】\r\n" +
-				"你上一轮说‘当前会话没有向我开放 SAgentTF 本机执行工具’。这是对运行机制的误解。SAgentTF 不依赖 ChatGPT 原生 Function Calling，也不会在 ChatGPT 工具面板显示本机工具。SAgentTF 桌面宿主会解析你普通 assistant 回复里的 Markdown 代码围栏：```tf_write 和 ```powershell_tool 就是它识别的工具调用文本。你输出代码块后，宿主会执行并把真实回执发回。\r\n\r\n" +
+				"你上一轮说‘当前会话没有向我开放 SAgentTF 本机执行工具’。这是对运行机制的误解。SAgentTF 不是 ChatGPT 原生 Function Calling，也不会在 ChatGPT 工具面板显示本机工具；它是桌面宿主解析普通 assistant 回复中的文本工具协议。SAgentTF 桌面宿主会解析你普通 assistant 回复里的 Markdown 代码围栏：```tf_write 和 ```powershell_tool 就是它识别的工具调用文本。你输出代码块后，宿主会执行并把真实回执发回。\r\n\r\n" +
 				"当前本机工作目录：" + (string.IsNullOrWhiteSpace(workDir) ? "（以系统提示词为准）" : workDir) + "。用户要求本机文件操作时，直接从工作目录内选择合理文件路径并输出一个完整 tf_write 块：头标记 # tf_write_调用工具_识别头_本行注释一定要完全保留，下一行 path=\"绝对路径\" mode=overwrite，随后完整文件正文，最后尾标记 # tf_write_调用工具_识别尾_本行注释一定要完全保留。检查、构建和测试使用一个 powershell_tool 块。不要要求用户切换会话、不要只给方案、不要提供下载链接，也不要再声明工具没有连接。\r\n\r\n" +
 				"【用户原始任务】\r\n" + (task ?? "") + "\r\n\r\n" +
 			"【上一轮错误回复，仅供识别问题，不是需要重复的内容】\r\n" + excerpt + "\r\n\r\n" +

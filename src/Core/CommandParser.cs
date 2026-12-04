@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -415,22 +415,26 @@ namespace EAgentX.Core
 		private static string StripFileWriteMarkers(string code)
 		{
 			if (string.IsNullOrEmpty(code)) return code;
-			string[] lines = code.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
-			StringBuilder sb = new StringBuilder();
-			bool headRemoved = false;
-			for (int i = 0; i < lines.Length; i++)
+			// 不能用 Split + AppendLine 重建正文：当原始内容以 CRLF/LF 结尾时，
+			// Split 会产生末尾空元素，AppendLine 会把它变成额外空行（典型表现为 400 行变 401 行）。
+			// 这里按原始字符区间复制，仅删除标记所在整行及其行结束符，正文的其他字符和换行完全保留。
+			StringBuilder sb = new StringBuilder(code.Length);
+			int position = 0;
+			while (position < code.Length)
 			{
-				string trimmed = lines[i].Trim();
-				if (!headRemoved && trimmed.IndexOf(FileWriteHeadMarker, StringComparison.Ordinal) >= 0)
+				int lineEnd = position;
+				while (lineEnd < code.Length && code[lineEnd] != '\r' && code[lineEnd] != '\n') lineEnd++;
+				string line = code.Substring(position, lineEnd - position).Trim();
+				bool marker = line.IndexOf(FileWriteHeadMarker, StringComparison.Ordinal) >= 0 ||
+					line.IndexOf(FileWriteTailMarker, StringComparison.Ordinal) >= 0;
+				int next = lineEnd;
+				if (next < code.Length)
 				{
-					headRemoved = true;
-					continue;
+					if (code[next] == '\r' && next + 1 < code.Length && code[next + 1] == '\n') next += 2;
+					else next++;
 				}
-				if (headRemoved && trimmed.IndexOf(FileWriteTailMarker, StringComparison.Ordinal) >= 0)
-				{
-					continue;
-				}
-				sb.AppendLine(lines[i]);
+				if (!marker) sb.Append(code, position, next - position);
+				position = next;
 			}
 			return sb.ToString();
 		}
@@ -473,21 +477,27 @@ namespace EAgentX.Core
 		/// </summary>
 		internal static string ExtractLeadingPath(ref string body, ref string mode)
 		{
-			if (string.IsNullOrEmpty(body))
+			if (string.IsNullOrEmpty(body)) return null;
+			int lineStart = 0;
+			int lineEnd = 0;
+			int nextLine = 0;
+			string head = null;
+			while (lineStart <= body.Length)
 			{
-				return null;
+				lineEnd = lineStart;
+				while (lineEnd < body.Length && body[lineEnd] != '\r' && body[lineEnd] != '\n') lineEnd++;
+				head = body.Substring(lineStart, lineEnd - lineStart).Trim();
+				int breakLength = 0;
+				if (lineEnd < body.Length)
+				{
+					breakLength = (body[lineEnd] == '\r' && lineEnd + 1 < body.Length && body[lineEnd + 1] == '\n') ? 2 : 1;
+				}
+				nextLine = lineEnd + breakLength;
+				if (head.Length > 0) break;
+				if (breakLength == 0) return null;
+				lineStart = nextLine;
 			}
-			string[] lines = body.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
-			int idx = 0;
-			while (idx < lines.Length && lines[idx].Trim().Length == 0)
-			{
-				idx++;
-			}
-			if (idx >= lines.Length)
-			{
-				return null;
-			}
-			string head = lines[idx].Trim();
+			if (head == null || head.Length == 0) return null;
 			Match pm = Regex.Match(head, "^path\\s*=\\s*(.+)$", RegexOptions.IgnoreCase);
 			if (!pm.Success)
 			{
@@ -498,29 +508,14 @@ namespace EAgentX.Core
 			{
 				pm = Regex.Match(head, "^\"path\"\\s*:\\s*\"(.+?)\"", RegexOptions.IgnoreCase);
 			}
-			if (!pm.Success)
-			{
-				return null;
-			}
+			if (!pm.Success) return null;
 			string value = pm.Groups[1].Value.Trim();
-			if (value.Length == 0)
-			{
-				return null;
-			}
-			// 同一行可能还带 mode=overwrite
+			if (value.Length == 0) return null;
 			Match mm = Regex.Match(head, "mode\\s*=\\s*([A-Za-z]+)", RegexOptions.IgnoreCase);
-			if (mm.Success && string.IsNullOrEmpty(mode))
-			{
-				mode = mm.Groups[1].Value.ToLowerInvariant();
-			}
-			value = Regex.Replace(value, "\\s*mode\\s*=\\s*[A-Za-z]+.*$", "", RegexOptions.IgnoreCase).Trim().Trim('"', '\'');
-			// 剔掉该行（以及它前面的空行）
-			System.Text.StringBuilder sb = new System.Text.StringBuilder();
-			for (int i = idx + 1; i < lines.Length; i++)
-			{
-				sb.AppendLine(lines[i]);
-			}
-			body = sb.ToString();
+			if (mm.Success && string.IsNullOrEmpty(mode)) mode = mm.Groups[1].Value.ToLowerInvariant();
+			value = Regex.Replace(value, "\\s*mode\\s*=\\s*[A-Za-z]+.*$", "", RegexOptions.IgnoreCase).Trim().Trim('\"', '\'');
+			// 删除路径行及其之前的空白行，但原样保留后续正文和换行（包括末尾换行）。
+			body = nextLine <= body.Length ? body.Substring(nextLine) : "";
 			return value;
 		}
 

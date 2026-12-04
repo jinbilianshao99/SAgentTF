@@ -431,13 +431,13 @@ namespace EAgentX.Core
 						outbound = recovery;
 						continue;
 					}
-					if (ContinueNudges < 2)
+					if (ContinueNudges < 1)
 					{
 						ContinueNudges++;
-						string nudge = "模型没有给出命令，自动催它继续（" + ContinueNudges + "/2）。";
+						string nudge = "模型没有给出命令，自动催它继续（" + ContinueNudges + "/1）。";
 						Log.Info(nudge);
 						WriteLine("## 系统\r\n\r\n" + nudge + "\r\n");
-						Raise(StateChanged, "模型只回了文字，正在催它继续（" + ContinueNudges + "/2）…");
+						Raise(StateChanged, "模型只回了文字，正在催它继续（" + ContinueNudges + "/1）…");
 						outbound = PromptBuilder.Continue();
 						continue;
 					}

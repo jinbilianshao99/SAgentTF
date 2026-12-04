@@ -1,4 +1,4 @@
-# SAgentTF
+﻿# SAgentTF
 
 > 基于 [jinbilianshao99/EAgentX-tf](https://github.com/jinbilianshao99/EAgentX-tf) 重设计，目标网页从 **DeepSeek** 换成 **ChatGPT（chatgpt.com / chat.openai.com）**。
 > 保留 EAgentX-tf 的核心思想：**把文件创建 / 写入 / 逐行改写从 PowerShell 里剥离出来，交给内置的 `tf.exe` 行编辑器**，绕开单条命令 4000 字符上限。
@@ -21,7 +21,16 @@ M1.4 自检源代码包含 37 个测试组（新增工具块扁平化恢复、�
 
 ---
 
-## SAgentTF 1.5.0（tf 1.5.1 集成与会话连续性升级）
+## SAgentTF 1.5.1（M1.5 自检回归修复）
+
+### 1.5.1 回归修复
+- 修复 tf_write 解析器剥离识别标记时重建行内容，导致末尾换行被重复并出现 400 行变 401 行的问题。
+- 修复正文首行 path= 兜底解析时重建正文导致的末尾换行变化。
+- 无命令文字回复最多自动催继续一次；等待用户输入和工具访问纠正路径不计入普通催办。
+- 完成标记必须独占一行；自检假引擎改为遵守真实协议，避免把无效 `[TASK_DONE] 完成` 当成有效完成样本。
+- 明确本机文件优先约束，并增强工具桥接纠正消息对“不是 ChatGPT 原生 Function Calling”的说明。
+
+
 
 本版将最新 `tf 1.5.1` 的完整源码内置到 `vendor/tf/`，不再把旧版 `tf.exe` 当作源码资产分发。正式构建通过 `tools/build_tf.ps1` 使用 CMake + Ninja 从源码构建，校验 `--version`、二进制 SHA-256 和源码指纹后再作为嵌入资源；IDE DesignTimeBuild 不要求本机存在 C++ 工具链。`assets/tf_prompt.txt` 是唯一权威 tf 命令规范，内置和自定义系统提示词都会补入该规范。
 
@@ -113,7 +122,7 @@ node .\tests\webhelper_runtime.js
 python .\tools\package_source.py
 ```
 
-产物：`dist\SAgentTF.exe`（大小随编译器和优化配置变化，未签名）。当前 M1.5 源码定义 41 个自检组；请以目标 Windows 环境的实际运行结果为准。
+产物：`dist\SAgentTF.exe`（大小随编译器和优化配置变化，未签名）。当前源码定义 41 个自检组；请以目标 Windows 环境的实际运行结果为准。
 
 首次使用：启动后选工作目录 → 点「开始」→ 程序用独立 profile 拉起浏览器 → 在弹出的窗口里登录 ChatGPT → 回到客户端发任务。
 

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -116,7 +116,7 @@ namespace EAgentX
 				{
 					return Task.FromResult("准备执行。\r\n```powershell\r\nWrite-Output eagentx-delay-ok\r\n```");
 				}
-				return Task.FromResult("[TASK_DONE] 完成");
+				return Task.FromResult("[TASK_DONE]\r\n完成");
 			}
 
 			public void Dispose()
@@ -171,7 +171,7 @@ namespace EAgentX
 				{
 					return Task.FromResult("```powershell\r\nWrite-Output eagentx-nudge-ok\r\n```");
 				}
-				return Task.FromResult("[TASK_DONE] 完成");
+				return Task.FromResult("[TASK_DONE]\r\n完成");
 			}
 
 			public void Dispose()
@@ -249,7 +249,7 @@ namespace EAgentX
 			public Task<string> SendAsync(string text, string[] attachments, CancellationToken ct)
 			{
 				Sends++;
-				return Task.FromResult("[NEED_INPUT] 请问要把文件放在哪个目录？");
+				return Task.FromResult("[NEED_INPUT]\r\n请问要把文件放在哪个目录？");
 			}
 
 			public void Dispose()
@@ -309,7 +309,7 @@ namespace EAgentX
 				{
 					return Task.FromResult("我先截个屏看看。\r\n```agent_getjpg\r\n# tool_取屏幕截图_调用工具_识别头_本行注释一定要完全保留\r\nagent_getjpg_1_star(屏幕)_1_getjpg_end\r\n# tool_取屏幕截图_调用工具_识别尾_本行注释一定要完全保留\r\n```");
 				}
-				return Task.FromResult("[TASK_DONE] 完成");
+				return Task.FromResult("[TASK_DONE]\r\n完成");
 			}
 
 			public void Dispose()
@@ -489,12 +489,14 @@ namespace EAgentX
 				Assert(p1.Tool == ToolKind.FileWrite, "not FileWrite: " + p1.Tool);
 				Assert(p1.FileWritePath == "D:\\a.txt", "body path failed: " + p1.FileWritePath);
 				Assert(p1.ToolPayload.IndexOf("path=", StringComparison.Ordinal) < 0, "path line should be stripped from payload");
+				Assert(p1.ToolPayload == "body\n", "fallback path extraction must preserve its terminal newline");
 
 				// 网页工具栏会把「复制下载」拼进语言行，不能影响路径提取
 				string r2 = "```tf_write复制下载\npath=E:\\b.txt mode=overwrite\nbody\n```";
 				ParsedCommand p2 = CommandParser.Parse(r2);
 				Assert(p2.Tool == ToolKind.FileWrite, "polluted tag not recognised: " + p2.Tool);
 				Assert(p2.FileWritePath == "E:\\b.txt", "polluted path failed: " + p2.FileWritePath);
+				Assert(p2.ToolPayload == "body\n", "polluted-tag fallback payload changed");
 
 				// 语言行带 path= 时仍然优先
 				string r3 = "```tf_write path=C:\\c.txt mode=overwrite\nbody\n```";
@@ -640,11 +642,12 @@ namespace EAgentX
 					ParsedCommand parsed = CommandParser.Parse(reply);
 					Assert(parsed.Tool == ToolKind.FileWrite, "parse failed: " + parsed.Tool);
 					Assert(parsed.FileWritePath == file, "path mismatch");
+					Assert(parsed.ToolPayload == content, "tf_write parser changed the payload or added/removed a terminal newline: expected=" + content.Length + " actual=" + (parsed.ToolPayload == null ? -1 : parsed.ToolPayload.Length));
 					RunResult wr = TfRunner.WriteFile(parsed.FileWritePath, parsed.ToolPayload, parsed.FileWriteMode, dir, 60);
 					Assert(wr.ExitCode == 0, "write failed: " + wr.Output);
 					string back = File.ReadAllText(file, Encoding.UTF8);
-					string expect = content.Replace("\r\n", "\n").TrimEnd();
-					string actual = back.Replace("\r\n", "\n").TrimEnd();
+					string expect = content.Replace("\r\n", "\n");
+					string actual = back.Replace("\r\n", "\n");
 					Assert(actual == expect, "content mismatch: " + actual.Length + " vs " + expect.Length);
 					RunResult c = TfRunner.Run(new string[] { "count", "-f", file }, null, dir, 30);
 					Assert(c.Output.Trim() == "400", "line count: " + c.Output.Trim());
@@ -698,6 +701,7 @@ namespace EAgentX
 				Assert(!CommandParser.Parse("```csharp\r\n// [TASK_DONE]\r\n```").Done, "代码注释里的完成标记不应生效");
 				Assert(!CommandParser.Parse("```text\r\n[NEED_INPUT]\r\n```").NeedInput, "代码块里的 NEED_INPUT 不应生效");
 				Assert(CommandParser.Parse("结果如下\r\n[TASK_DONE]").Done, "代码块外独立标记未识别");
+				Assert(!CommandParser.Parse("[TASK_DONE] 完成").Done, "完成标记带同一行尾随文字时不得触发");
 			});
 
 			r.Check("命令解析 · 拒绝多个可执行块", delegate
@@ -1052,6 +1056,7 @@ namespace EAgentX
 				Assert(flatWriteParsed.ToolPayload.Contains("<html>") && !flatWriteParsed.ToolPayload.Contains("识别头"), "扁平 tf_write 正文未正确剥离标记");
 				ParsedCommand fencedMarkedWrite = CommandParser.Parse("```tf_write\r\n# tf_write_调用工具_识别头_本行注释一定要完全保留\r\npath=\"D:\\tmp\\marked.html\" mode=overwrite\r\n<body>marked</body>\r\n# tf_write_调用工具_识别尾_本行注释一定要完全保留\r\n```");
 				Assert(fencedMarkedWrite.Tool == ToolKind.FileWrite && fencedMarkedWrite.FileWritePath == "D:\\tmp\\marked.html", "正常 fenced tf_write 带标记时被错误重建或路径解析失败");
+				Assert(fencedMarkedWrite.ToolPayload == "<body>marked</body>\r\n", "识别标记剥离改变了正文末尾换行");
 				Assert(fencedMarkedWrite.ToolPayload.Contains("<body>marked</body>") && !fencedMarkedWrite.ToolPayload.Contains("识别尾"), "正常 fenced tf_write 标记未剥离");
 				ParsedCommand fencedBrokenWrite = CommandParser.Parse("```tf_write\r\n# tf_write_调用工具_识别头_本行注释一定要完全保留\r\npath=\"D:\\tmp\\bad-marked.html\" mode=overwrite\r\n<body>partial</body>\r\n```");
 				Assert(!string.IsNullOrEmpty(fencedBrokenWrite.ParseError), "fenced tf_write 缺少尾标记时应拒绝执行");

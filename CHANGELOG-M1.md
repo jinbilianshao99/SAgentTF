@@ -1,3 +1,20 @@
+﻿# SAgentTF Changelog
+
+## 1.5.1（2026-12-04）
+
+### 修复
+- 修复 `tf_write` 识别标记剥离逻辑：保留正文原始 CRLF/LF 和末尾换行，避免尾部空元素经 `AppendLine` 变成额外空行。
+- 修复正文首行 `path=` 回退解析：只移除路径行，剩余正文逐字符保留。
+- 将无命令文字回复后的自动催办收敛为一次，防止单轮模型对话被重复催促。
+- 工具桥接恢复消息明确说明 SAgentTF 不是 ChatGPT 原生 Function Calling，而是宿主解析普通 assistant 回复中的文本工具协议。
+- 强化系统提示词中的本机文件优先约束，明确不得用 ChatGPT 侧附件或 sandbox 下载链接替代本机文件操作。
+
+### 自检修订
+- `ChattyTestEngine`、`ToolTestEngine` 和 `DelayTestEngine` 使用协议要求的独占行 `[TASK_DONE]`。
+- 增加 `tf_write` 解析正文精确相等断言、path 回退换行保留断言和标记块尾部换行断言。
+- e2e 写入回读不再使用宽松 `TrimEnd()`，改为严格比较规范化后的完整正文。
+- 增加同一行尾随文字不得触发 `[TASK_DONE]` 的协议断言。
+
 # SAgentTF-M1 变更记录
 
 日期：2026-12-02
