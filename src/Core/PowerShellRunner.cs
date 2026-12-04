@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
@@ -72,8 +72,8 @@ namespace EAgentX.Core
 				return result;
 			}
 			Process process = null;
-			MemoryStream stdoutBuffer = new MemoryStream();
-			MemoryStream stderrBuffer = new MemoryStream();
+			BoundedCaptureStream stdoutBuffer = new BoundedCaptureStream(96 * 1024, 96 * 1024);
+			BoundedCaptureStream stderrBuffer = new BoundedCaptureStream(96 * 1024, 96 * 1024);
 			Task stdoutCopy = null;
 			Task stderrCopy = null;
 			try
@@ -94,16 +94,18 @@ namespace EAgentX.Core
 				if (!process.WaitForExit(TimeoutMs))
 				{
 					result.TimedOut = true;
+					// 先按 PID 终止整棵进程树，再兜底终止主进程；若先 Kill 父进程，
+					// taskkill /T 可能失去遍历子进程关系的入口。
 					try
 					{
-						process.Kill();
+						KillTree(process.Id);
 					}
 					catch
 					{
 					}
 					try
 					{
-						KillTree(process.Id);
+						if (!process.HasExited) process.Kill();
 					}
 					catch
 					{
@@ -118,8 +120,8 @@ namespace EAgentX.Core
 				}
 				WaitCopy(stdoutCopy, 4000);
 				WaitCopy(stderrCopy, 4000);
-				string stdout = Decode(stdoutBuffer.ToArray());
-				string stderr = Decode(stderrBuffer.ToArray());
+				string stdout = DecodeCaptured(stdoutBuffer);
+				string stderr = DecodeCaptured(stderrBuffer);
 				result.ExitCode = (result.TimedOut ? (-1) : process.ExitCode);
 				StringBuilder output = new StringBuilder();
 				if (!string.IsNullOrEmpty(stdout))
@@ -135,6 +137,12 @@ namespace EAgentX.Core
 					output.Append("【stderr】");
 					output.AppendLine();
 					output.Append(stderr.TrimEnd());
+				}
+				if (stdoutBuffer.Truncated || stderrBuffer.Truncated)
+				{
+					output.AppendLine();
+					output.Append("【输出捕获已限流】stdout 丢弃约 ").Append(stdoutBuffer.OmittedBytes)
+						.Append(" 字节，stderr 丢弃约 ").Append(stderrBuffer.OmittedBytes).Append(" 字节；进程管道仍已持续排空。");
 				}
 				if (output.Length == 0)
 				{
@@ -215,6 +223,15 @@ namespace EAgentX.Core
 			}
 		}
 
+		private static string DecodeCaptured(BoundedCaptureStream capture)
+		{
+			if (capture == null) return "";
+			if (!capture.Truncated) return Decode(capture.ToArray());
+			// 截断后的首尾段不能直接拼接再做严格 UTF-8 解码，否则省略边界会破坏多字节字符。
+			UTF8Encoding utf8 = new UTF8Encoding(false, false);
+			return utf8.GetString(capture.GetHeadBytes()) + "\r\n…（中间输出已省略）…\r\n" + utf8.GetString(capture.GetTailBytes());
+		}
+
 		/// <summary>UTF-8 严格解码，失败再按系统 ANSI 兜底（中文系统即 GBK）。</summary>
 		private static string Decode(byte[] data)
 		{
@@ -254,8 +271,8 @@ namespace EAgentX.Core
 				startInfo.Arguments = "/T /F /PID " + pid;
 				startInfo.UseShellExecute = false;
 				startInfo.CreateNoWindow = true;
-				startInfo.RedirectStandardOutput = true;
-				startInfo.RedirectStandardError = true;
+				startInfo.RedirectStandardOutput = false;
+				startInfo.RedirectStandardError = false;
 				using (Process killer = Process.Start(startInfo))
 				{
 					if (killer != null)

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -152,6 +152,7 @@ namespace EAgentX.Core
 			int step = 0;
 			int incompleteRetries = 0;
 			int toolBridgeRetries = 0;
+			int automaticNewChats = 0;
 			while (step < S.MaxSteps)
 			{
 				ct.ThrowIfCancellationRequested();
@@ -174,7 +175,45 @@ namespace EAgentX.Core
 					}
 				}
 				Raise(StateChanged, "第 " + step + " 步：等待模型回复…");
-				string reply = await Engine.SendAsync(outbound, PendingAttachments, ct);
+				string reply = null;
+				ConversationLimitException limitEx = null;
+				try
+				{
+					reply = await Engine.SendAsync(outbound, PendingAttachments, ct);
+				}
+				catch (ConversationLimitException ex)
+				{
+					// C# 5 不允许在 catch 里 await：先保存异常，出了 try/catch 再处理续接。
+					limitEx = ex;
+				}
+				if (limitEx != null)
+				{
+					WebEngine web = Engine as WebEngine;
+					if (web == null || !S.AutoNewChatOnLimit) throw limitEx;
+					if (automaticNewChats >= 2)
+					{
+						string stop = "本任务已自动新建 2 次 ChatGPT 对话，但仍再次触发单会话长度上限。为避免无限切换和重复副作用，已停止自动续接。请检查本地会话记录后手动新建会话继续。";
+						WriteLine("## 系统\r\n\r\n" + stop + "\r\n");
+						throw new Exception(stop, limitEx);
+					}
+					automaticNewChats++;
+					string transcriptTail = ReadTranscriptTail(16000);
+					WriteLine("## 会话长度限制\r\n\r\n检测到单个 ChatGPT 对话达到长度上限（第 " + automaticNewChats + " 次自动续接）。\r\n" + limitEx.Message + "\r\n");
+					Raise(StateChanged, "当前对话已达到长度上限，正在点击「新建聊天」并准备从本地记录续接（" + automaticNewChats + "/2）…");
+					Log.Info("检测到单个对话长度限制；这不是账号额度或请求频率限流，准备创建新对话。");
+					// 必须实际点击页面按钮，并确认新对话为空；失败时不把续接消息发送到旧会话。
+					await web.StartNewConversationByClickAsync(ct);
+					outbound = PromptBuilder.ConversationLimitContinuation(S, task, transcriptTail, outbound, limitEx.Message);
+					LastReplyAt = DateTime.MinValue;
+					ContinueNudges = 0;
+					incompleteRetries = 0;
+					toolBridgeRetries = 0;
+					HasRun = true;
+					if (step > 0) step--; // 会话切换不是模型执行步，不消耗 MaxSteps。
+					WriteLine("## 系统\r\n\r\n已确认新对话为空。将携带原始任务、最近本地记录和未确认请求续接；已确认成功的副作用不会盲目重放。\r\n");
+					Raise(StateChanged, "新对话已确认，正在恢复原任务…");
+					continue;
+				}
 				// 只有成功取得模型回复后，才把会话标记为已有上下文；请求失败时下一次仍走首轮包装。
 				HasRun = true;
 				PendingAttachments = null;
@@ -439,6 +478,44 @@ namespace EAgentX.Core
 			Raise(StateChanged, tip);
 			Log.Dim(tip);
 			WriteLine("## 系统\r\n\r\n" + tip + "\r\n");
+		}
+
+		/// <summary>只读取最近一段本地会话轨迹，避免长任务续接时把整份记录灌入模型上下文。</summary>
+		private string ReadTranscriptTail(int maxChars)
+		{
+			if (string.IsNullOrEmpty(TranscriptPath) || !File.Exists(TranscriptPath)) return "（本地会话记录不可用。）";
+			try
+			{
+				const int MaxBytes = 96 * 1024;
+				byte[] bytes;
+				using (FileStream stream = new FileStream(TranscriptPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+				{
+					int count = (int)Math.Min(stream.Length, MaxBytes);
+					stream.Seek(-count, SeekOrigin.End);
+					bytes = new byte[count];
+					int offset = 0;
+					while (offset < count)
+					{
+						int read = stream.Read(bytes, offset, count - offset);
+						if (read <= 0) break;
+						offset += read;
+					}
+					if (offset != bytes.Length) Array.Resize(ref bytes, offset);
+				}
+				string text = new UTF8Encoding(false, false).GetString(bytes);
+				if (text.Length > maxChars)
+				{
+					text = text.Substring(text.Length - maxChars);
+					int firstLine = text.IndexOf('\n');
+					if (firstLine >= 0 && firstLine < text.Length - 1) text = text.Substring(firstLine + 1);
+					text = "[较早记录已截断，仅保留最近内容]\r\n" + text;
+				}
+				return text.Trim();
+			}
+			catch (Exception ex)
+			{
+				return "（读取本地会话记录失败：" + ex.Message + "）";
+			}
 		}
 
 		private void WriteLine(string text)

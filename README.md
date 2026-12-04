@@ -5,7 +5,7 @@
 
 ---
 
-## SAgentTF-M1.4 版本说明（2026-12-02）
+## SAgentTF-M1.4 版本说明（历史基线，2026-12-02）
 
 M1 保留原有 WinForms UI、网页版 ChatGPT / API 双引擎和 EAgent 风格工具协议，重点提高模型输出约束、写入可靠性和长时间运行的稳定性。
 
@@ -18,6 +18,21 @@ M1 保留原有 WinForms UI、网页版 ChatGPT / API 双引擎和 EAgent 风格
 - **命令执行反馈**：PowerShell 遇到终止性错误时返回失败；执行回执缺少必要完整性指标时不会继续后续步骤。
 
 M1.4 自检源代码包含 37 个测试组（新增工具块扁平化恢复、畸形工具头拒绝等断言）。请在目标 Windows 环境完成构建并运行 `dist\SAgentTF.exe --selftest`；当前交付环境无法运行 .NET Framework 4.8 / Windows Forms，因此本包没有宣称已经完成 Windows 编译或运行时验证。
+
+---
+
+## SAgentTF 1.5.0（tf 1.5.1 集成与会话连续性升级）
+
+本版将最新 `tf 1.5.1` 的完整源码内置到 `vendor/tf/`，不再把旧版 `tf.exe` 当作源码资产分发。正式构建通过 `tools/build_tf.ps1` 使用 CMake + Ninja 从源码构建，校验 `--version`、二进制 SHA-256 和源码指纹后再作为嵌入资源；IDE DesignTimeBuild 不要求本机存在 C++ 工具链。`assets/tf_prompt.txt` 是唯一权威 tf 命令规范，内置和自定义系统提示词都会补入该规范。
+
+- **tf 升级**：从原内嵌 tf 1.2.0 升级至 tf 1.5.1；源码发布包保留完整 tf 源码，不带可执行文件。
+- **写入安全**：`tf_write overwrite` 使用与 tf 原生一致的 `.<文件名>.tf.lock` 独占侧车锁；锁内识别并保留 UTF-8 BOM 和首个 LF 所决定的 CRLF/LF 风格；临时文件完整写入、严格 UTF-8 回读和 SHA-256 校验后原子替换。检测到 UTF-16/UTF-32 BOM 或无法严格按 UTF-8 读取时拒绝隐式覆盖，避免静默损坏编码。
+- **性能**：tf 与 PowerShell 的 stdout/stderr 捕获改为有界 head/tail 缓冲（每路 192 KiB），管道仍持续排空，避免大型命令输出导致内存随输出量增长。
+- **ChatGPT 会话连续性**：DOM helper v18 只识别当前单个对话长度上限；发送前主区域快照无法定位时不回退扫描旧历史，并会剔除用户刚发送的正文，避免模型讨论限制文案时误触发；账号额度或请求频率限制不会被误判为可通过新聊天解决的问题。启用设置后，宿主通过 CDP 鼠标事件真实点击页面「新建聊天」，连续确认新会话为空，再将原始任务、本地 transcript 最近片段和未确认指令带入新会话续接；每个任务最多自动切换两次。无法确认新会话时立即停止，不会把续接请求误发到旧对话。
+- **设置项**：新增“检测到当前对话达到长度上限时，自动点击 ChatGPT「新建聊天」并续接任务”，默认开启；仅适用于单会话长度上限，不绕过账号额度、请求频率、订阅限制或安全策略。
+- **提示词性能**：补充 tf 1.5.1 命令规范；强调按需分段读取、复用已读上下文、检查退出码与 `verified=true` 回执，避免无意义的重复 `stat/count/read`。
+
+源码自检覆盖 helper v18、会话续接设置、tf 版本、BOM/换行风格保留、拒绝隐式覆盖 UTF-16 等场景。请在 Windows 环境运行完整构建和 `dist\SAgentTF.exe --selftest`；本交付环境没有 .NET Framework / MSBuild / PowerShell / Windows C++ 编译器，因此不宣称 Windows 构建或 ChatGPT 真实网页端已验收。
 
 ---
 
@@ -79,8 +94,26 @@ SAgentTF 沿用 EAgentX-tf 的两把钥匙：
 
     powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
-产物：dist\SAgentTF.exe（约 868 KB，未签名）。
-自检：dist\SAgentTF.exe --selftest（M1.4 源码含 37 个测试组；请以目标 Windows 环境的实际运行结果为准）。
+构建依赖：Windows 10/11、PowerShell 5.1、CMake 3.21+、Ninja、C++17 编译器（MSVC 或 MinGW-w64），以及 .NET Framework 4.8 编译引用。无需使用 Visual Studio IDE；推荐在 CLion/VS Code 里打开 CMake 源码或直接使用命令行。
+
+```powershell
+# 单独构建并检查内嵌 tf 1.5.1（build.ps1 也会自动执行此步骤）
+.\tools\build_tf.ps1
+
+# 构建 SAgentTF WinForms 宿主
+.\build.ps1
+
+# 运行离线自检（41 个 C# 自检组）
+.\dist\SAgentTF.exe --selftest
+
+# 运行 ChatGPT DOM helper 的 Node 行为回归（无需 Windows / .NET）
+node .\tests\webhelper_runtime.js
+
+# 生成不含生成二进制、但包含完整 tf 源码的干净源码包
+python .\tools\package_source.py
+```
+
+产物：`dist\SAgentTF.exe`（大小随编译器和优化配置变化，未签名）。当前 M1.5 源码定义 41 个自检组；请以目标 Windows 环境的实际运行结果为准。
 
 首次使用：启动后选工作目录 → 点「开始」→ 程序用独立 profile 拉起浏览器 → 在弹出的窗口里登录 ChatGPT → 回到客户端发任务。
 

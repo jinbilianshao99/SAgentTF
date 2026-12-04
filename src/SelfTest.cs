@@ -346,6 +346,21 @@ namespace EAgentX
 		}
 
 		/// <summary>取 AggregateException 里的真实异常，日志里只显示有用的一层。</summary>
+		private static byte[] Combine(byte[] first, byte[] second)
+		{
+			byte[] result = new byte[(first == null ? 0 : first.Length) + (second == null ? 0 : second.Length)];
+			if (first != null) Buffer.BlockCopy(first, 0, result, 0, first.Length);
+			if (second != null) Buffer.BlockCopy(second, 0, result, first == null ? 0 : first.Length, second.Length);
+			return result;
+		}
+
+		private static bool EqualBytes(byte[] first, byte[] second)
+		{
+			if (first == null || second == null || first.Length != second.Length) return false;
+			for (int i = 0; i < first.Length; i++) if (first[i] != second[i]) return false;
+			return true;
+		}
+
 		private static Exception Unwrap(Exception ex)
 		{
 			AggregateException aggregate = ex as AggregateException;
@@ -390,7 +405,7 @@ namespace EAgentX
 					using (StreamReader reader = new StreamReader(stream, Encoding.UTF8))
 					{
 						string js = reader.ReadToEnd();
-						Assert(js.IndexOf("var E = { v: 16", StringComparison.Ordinal) >= 0, "DOM helper 版本不正确");
+						Assert(js.IndexOf("var E = { v: 18", StringComparison.Ordinal) >= 0, "DOM helper 版本不正确");
 						Assert(js.IndexOf("prepareInput", StringComparison.Ordinal) >= 0, "缺少可信输入准备函数");
 						Assert(js.IndexOf("E.inputCompare", StringComparison.Ordinal) >= 0, "缺少输入框实际文本差异诊断");
 						Assert(js.IndexOf("E.contentEditableText", StringComparison.Ordinal) >= 0, "contenteditable 必须按 DOM 段落还原单换行，不能直接依赖 innerText");
@@ -400,9 +415,30 @@ namespace EAgentX
 						Assert(js.IndexOf("assistantSource", StringComparison.Ordinal) >= 0, "缺少 DOM 识别来源诊断");
 						Assert(js.IndexOf("_lastSentText", StringComparison.Ordinal) >= 0, "回复回退选择器必须排除本轮用户消息");
 						Assert(js.IndexOf("replyState", StringComparison.Ordinal) >= 0, "缺少回复状态接口");
-						Assert(js.IndexOf("old.v === 16", StringComparison.Ordinal) >= 0, "helper 版本热更新标记不正确");
+						Assert(js.IndexOf("old.v === 18", StringComparison.Ordinal) >= 0, "helper 版本热更新标记不正确");
+						Assert(js.IndexOf("E.conversationLimit", StringComparison.Ordinal) >= 0, "缺少单会话长度限制检测");
+						Assert(js.IndexOf("E.newChatPoint", StringComparison.Ordinal) >= 0, "缺少新建聊天按钮定位");
+						Assert(js.IndexOf("create-new-chat-button", StringComparison.Ordinal) >= 0, "缺少 ChatGPT 新建聊天按钮稳定选择器");
+						Assert(js.IndexOf("_baselineMainText", StringComparison.Ordinal) >= 0, "会话限制检测必须避免旧消息导致误触发");
 					}
 				}
+			});
+
+			r.Check("有界进程输出 · 保留首尾并限制内存", delegate
+			{
+				BoundedCaptureStream capture = new BoundedCaptureStream(4, 4);
+				byte[] input = new byte[20];
+				for (int i = 0; i < input.Length; i++) input[i] = (byte)i;
+				capture.Write(input, 0, 7);
+				capture.Write(input, 7, 13);
+				byte[] head = capture.GetHeadBytes();
+				byte[] tail = capture.GetTailBytes();
+				Assert(capture.TotalBytes == 20 && capture.Truncated && capture.OmittedBytes == 12, "输出计数或省略统计不正确");
+				Assert(head.Length == 4 && head[0] == 0 && head[3] == 3, "头部窗口错误");
+				Assert(tail.Length == 4 && tail[0] == 16 && tail[3] == 19, "尾部环形窗口错误");
+				byte[] combined = capture.ToArray();
+				Assert(combined.Length == 8, "缓存大小没有受 head/tail 预算限制");
+				Assert(combined[0] == 0 && combined[3] == 3 && combined[4] == 16 && combined[7] == 19, "首尾合并顺序错误");
 			});
 
 			r.Check("JSON 编解码", delegate
@@ -491,7 +527,47 @@ namespace EAgentX
 				Assert(File.Exists(exe), "tf.exe 不存在: " + exe);
 				RunResult version = TfRunner.Run(new string[] { "--version" }, null, null, 20);
 				Assert(version.ExitCode == 0, "tf --version 失败: " + version.Output);
-				Assert(version.Output.IndexOf("tf 1.", StringComparison.Ordinal) >= 0, "版本号异常: " + version.Output);
+				Assert(version.Output.Trim() == "tf " + TfRunner.ExpectedVersion, "内嵌 tf 版本不匹配，必须为最新集成版本：" + version.Output);
+			});
+
+			r.Check("tf_write overwrite · 保留 UTF-8 BOM 与 CRLF", delegate
+			{
+				string dir = Path.Combine(Path.GetTempPath(), "sagent-tf-format-" + Guid.NewGuid().ToString("N"));
+				Directory.CreateDirectory(dir);
+				string file = Path.Combine(dir, "format.txt");
+				try
+				{
+					byte[] body = Encoding.UTF8.GetBytes("old\r\nline\r\n");
+					byte[] original = new byte[] { 0xEF, 0xBB, 0xBF };
+					File.WriteAllBytes(file, Combine(original, body));
+					RunResult write = TfRunner.WriteFile(file, "new-one\nnew-two\n", "overwrite", dir, 60);
+					Assert(write.ExitCode == 0, "覆盖失败：" + write.Output);
+					byte[] actual = File.ReadAllBytes(file);
+					Assert(actual.Length >= 3 && actual[0] == 0xEF && actual[1] == 0xBB && actual[2] == 0xBF, "UTF-8 BOM 未保留");
+					string raw = Encoding.UTF8.GetString(actual, 3, actual.Length - 3);
+					Assert(raw.Contains("\r\n") && raw.Replace("\r\n", "").IndexOf('\n') < 0, "CRLF 风格未保留：" + raw.Replace("\r", "<CR>").Replace("\n", "<LF>"));
+					Assert(write.Output.Contains("verified=true"), "缺少完整性验证回执");
+				}
+				finally { try { Directory.Delete(dir, true); } catch { } }
+			});
+
+			r.Check("tf_write overwrite · 拒绝隐式覆盖 UTF-16", delegate
+			{
+				string dir = Path.Combine(Path.GetTempPath(), "sagent-tf-encoding-" + Guid.NewGuid().ToString("N"));
+				Directory.CreateDirectory(dir);
+				string file = Path.Combine(dir, "utf16.txt");
+				try
+				{
+					byte[] original = Encoding.Unicode.GetPreamble();
+					byte[] content = Encoding.Unicode.GetBytes("原始内容\r\n");
+					File.WriteAllBytes(file, Combine(original, content));
+					byte[] before = File.ReadAllBytes(file);
+					RunResult write = TfRunner.WriteFile(file, "new content", "overwrite", dir, 30);
+					Assert(write.ExitCode != 0, "UTF-16 文件必须拒绝隐式覆盖");
+					byte[] after = File.ReadAllBytes(file);
+					Assert(EqualBytes(before, after), "拒绝覆盖后原始字节发生变化");
+				}
+				finally { try { Directory.Delete(dir, true); } catch { } }
 			});
 
 			r.Check("tf · 写入超过 4000 字符（无 here-string、无转义）", delegate
@@ -707,6 +783,11 @@ namespace EAgentX
 				Settings defaults = new Settings();
 				Assert(defaults.RateLimitRetries == 2, "默认重试次数应为 2");
 				Assert(defaults.RateLimitWaitSec == 60, "默认等待应为 60 秒");
+				Assert(defaults.AutoNewChatOnLimit, "默认应启用单对话长度上限后的自动新建会话");
+				Settings cloned = defaults.Clone();
+				Assert(cloned.AutoNewChatOnLimit, "Clone 丢失自动新建会话设置");
+				Settings oldConfig = Json.Decode<Settings>("{\"Engine\":\"web\",\"RateLimitRetries\":2}");
+				Assert(oldConfig != null && oldConfig.AutoNewChatOnLimit, "旧配置缺少该字段时未保留安全默认行为");
 				// 旧版 config.json 没有这两个字段：反序列化后必须拿到构造函数里的默认值
 				Settings legacy = Json.Decode<Settings>("{\"Engine\":\"web\",\"SendIntervalSec\":3}");
 				Assert(legacy != null, "旧配置解析失败");
@@ -717,6 +798,18 @@ namespace EAgentX
 				clamped.Normalize();
 				Assert(clamped.RateLimitRetries == 10, "重试次数未收敛到 10");
 				Assert(clamped.RateLimitWaitSec == 10, "等待秒数未收敛到 10");
+			});
+
+			r.Check("ChatGPT 单会话限制 · 续接提示词保留任务状态", delegate
+			{
+				Settings settings = new Settings();
+				string continuation = PromptBuilder.ConversationLimitContinuation(settings, "原始任务：生成报告", "## 执行结果\r\n\r\n文件已写入 verified=true", "下一步检查报告", "This conversation is getting too long");
+				Assert(continuation.Contains("原始任务：生成报告"), "没有保留原始任务");
+				Assert(continuation.Contains("verified=true"), "没有保留本地 transcript 结果");
+				Assert(continuation.Contains("下一步检查报告"), "没有携带切换前待处理指令");
+				Assert(continuation.Contains("不要盲目重复") || continuation.Contains("不得盲目重复"), "没有要求避免重复已完成副作用");
+				Assert(continuation.Contains("SAGENTTF_TF_1_5_1_M3_1"), "新会话没有重新注入 tf 1.5.1 工具规范");
+				Assert(continuation.Contains("已经点击页面") || continuation.Contains("点击页面"), "续接提示词没有确认新会话已通过按钮创建");
 			});
 
 			r.Check("提示词人设变体与随机抽取", delegate
@@ -752,6 +845,8 @@ namespace EAgentX
 				Assert(prompt.Contains("agent_keyboard_simulate"), "缺少 EAgent 键盘工具说明");
 				Assert(prompt.Contains("最高优先级输出约束"), "缺少 M1 输出约束段");
 				Assert(prompt.Contains("mode=overwrite") && prompt.Contains("mode=append"), "缺少 tf_write 显式模式协议");
+				Assert(prompt.Contains("SAGENTTF_TF_1_5_1_M3_1") && prompt.Contains("tf 1.5.1"), "未注入 tf 1.5.1 权威命令规范");
+				Assert(prompt.Contains("--lock-timeout") && prompt.Contains("--max-line") && prompt.Contains("--eol") && prompt.Contains("--bom"), "tf 1.5.1 新版选项规范不完整");
 				Assert(prompt.Contains("sandbox:/") && prompt.Contains("不得用 ChatGPT 侧的附件"), "缺少本机文件优先约束");
 				Assert(prompt.Contains("SAgentTF 文本协议桥接") && prompt.Contains("不是 ChatGPT 内置 Function Calling"), "缺少 SAgentTF 文本协议与原生工具的区别说明");
 				Assert(prompt.Contains("全新的 PowerShell 进程中执行"), "缺少“每条命令不保留状态”的说明");
@@ -776,6 +871,7 @@ namespace EAgentX
 				Assert(customSystem.Contains("SAgentTF 文本协议桥接（必须理解）"), "旧自定义提示词没有追加新的工具桥接规则");
 				Assert(customSystem.Contains("SAGENTTF_TOOLBLOCK_BOUNDARY_M14") && customSystem.Contains("tf_write_调用工具_识别头"), "旧版自定义提示词没有升级到 M1.4 工具边界协议");
 				Assert(customSystem.Contains("powershell_tool") && customSystem.Contains("Set-Content"), "自定义提示词缺少 PowerShell 工具协议或本机文件写入限制");
+				Assert(customSystem.Contains("SAGENTTF_TF_1_5_1_M3_1"), "自定义提示词没有补充 tf 1.5.1 规范");
 				Assert(PromptBuilder.BuiltIn(custom).Contains("powershell_tool"), "BuiltIn 应始终返回 EAgent 内置原文");
 
 				// 换电脑/换目录：自定义提示词里的四行本机信息必须按当前机器刷新

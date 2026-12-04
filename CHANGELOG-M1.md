@@ -103,3 +103,15 @@
 6. 新增自检覆盖工具拒绝识别、非误判文本排除、协议恢复消息内容、原始任务和工作目录透传；自检源代码共 37 项。
 
 验证边界：当前容器没有 Windows/.NET Framework 4.8 / MSBuild 工具链。本版完成源码修改和静态检查，但没有声称完成 Windows 编译或真实 ChatGPT 网页端模型行为验证。最终是否遵循协议仍需在用户的 ChatGPT Web 环境实际验收。
+
+
+### M1.5：tf 1.5.1 内置源码、性能加固与 ChatGPT 会话自动续接
+
+- 将最新 tf 1.5.1 完整源码纳入 `vendor/tf/`；通过 CMake + Ninja 构建，验证版本、二进制 SHA-256 与源码指纹后嵌入。源代码发布包排除生成的 `tf.exe`，避免旧二进制混入。
+- 增加独立 `assets/tf_prompt.txt` 权威规范，内置与自定义提示词均同步 tf 1.5.1 命令语义、编码边界、EOL/BOM、锁、范围读取及回执规则。
+- `TfRunner` / `PowerShellRunner` stdout/stderr 捕获改为有界 head/tail 缓冲，持续排空管道但不按输出总量扩展内存。
+- `tf_write overwrite` 取得与 tf 原生命令兼容的侧车独占锁，保留 UTF-8 BOM 与 CRLF/LF 风格，使用同目录临时文件完整写入、回读及 SHA-256 校验后原子替换；拒绝隐式覆盖 UTF-16/UTF-32 或无法严格验证为 UTF-8 的现有文件。
+- 新增 ChatGPT 单对话长度上限检测和自动续接设置。检测后真实点击“新建聊天”，确认空消息状态，再从本地 transcript 最近片段续接；每项任务自动切换最多 2 次。账号额度与请求频率限制仍走原有限流/错误流程。
+- DOM helper 升级至 v18；新增 helper 版本、限制检测、新建聊天按钮和 tf 版本/格式保护自检。
+
+验证边界：本轮可执行的 JS/Python/XML/源码静态检查与源码 ZIP 完整性检查，不等于 Windows MSBuild、.NET Framework 4.8、PowerShell 或 ChatGPT 网页端真实运行测试。

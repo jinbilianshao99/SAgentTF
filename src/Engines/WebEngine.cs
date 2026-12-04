@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -217,56 +217,70 @@ namespace EAgentX.Engines
 
 		public async Task ResetAsync(CancellationToken ct)
 		{
-			if (Cdp == null)
-			{
-				throw new Exception("网页引擎还没有连接。");
-			}
-			Dictionary<string, object> navParams = new Dictionary<string, object> { { "url", S.StartUrl } };
-			await Cdp.SendAsync("Page.navigate", navParams, 15000);
-			for (int i = 0; i < 60; i++)
-			{
-				ct.ThrowIfCancellationRequested();
-				await Task.Delay(500, ct);
-				object state;
-				try
-				{
-					state = await Cdp.EvaluateAsync("document.readyState", 8000);
-				}
-				catch
-				{
-					state = null;
-				}
-				if (state != null && state.ToString() == "complete")
-				{
-					break;
-				}
-			}
-			await Task.Delay(1200, ct);
+			await StartNewConversationByClickAsync(ct);
+		}
+
+		/// <summary>
+		/// 通过真实 CDP 鼠标事件点击 ChatGPT 页面上的「新建聊天」按钮。
+		/// 不使用 JS element.click，也不把导航到首页当成已新建会话。
+		/// </summary>
+		public async Task StartNewConversationByClickAsync(CancellationToken ct)
+		{
+			if (Cdp == null) throw new Exception("网页引擎还没有连接。");
 			object injected = await Cdp.EvaluateAsync(BuildHelper(), 15000);
-			string status = ((injected == null) ? "" : injected.ToString());
-			if (status != "ok")
-			{
-				throw new Exception("注入页面脚本失败: " + status);
-			}
-			for (int j = 0; j < 40; j++)
+			if (injected == null || injected.ToString() != "ok")
+				throw new Exception("无法准备 ChatGPT 页面检测脚本：" + (injected == null ? "无返回" : injected.ToString()));
+
+			Dictionary<string, object> point = Json.Obj(await Cdp.EvaluateAsync("window.__sagent.newChatPoint()", 8000));
+			if (point == null || !Json.GetBool(point, "found", false))
+				throw new Exception("未找到 ChatGPT 可点击的「新建聊天」按钮。没有执行页面导航，也没有清除当前上下文。\r\n" + await ReadDiagnosticsAsync());
+
+			double x = Convert.ToDouble(Json.Get(point, "x"));
+			double y = Convert.ToDouble(Json.Get(point, "y"));
+			if (x <= 0.0 || y <= 0.0) throw new Exception("ChatGPT 新建聊天按钮坐标无效，已取消点击。");
+			string label = Json.GetStr(point, "label") ?? "New chat";
+			await DispatchMouseClickAsync(x, y);
+			Log.Info("已通过 CDP 鼠标事件点击 ChatGPT「新建聊天」按钮（" + label + "）。正在确认新对话输入框与空消息状态…");
+
+			Stopwatch watch = Stopwatch.StartNew();
+			int stableEmpty = 0;
+			while (watch.ElapsedMilliseconds < 20000)
 			{
 				ct.ThrowIfCancellationRequested();
-				object has;
-				try
+				await Task.Delay(400, ct);
+				Dictionary<string, object> state = null;
+				try { state = Json.Obj(await Cdp.EvaluateAsync("window.__sagent.conversationState()", 8000)); }
+				catch { }
+				if (state == null) continue;
+				bool clean = Json.GetBool(state, "inputFound", false) &&
+					Json.GetInt(state, "inputLength", -1) == 0 &&
+					Json.GetInt(state, "messages", -1) == 0 &&
+					Json.GetInt(state, "userMessages", -1) == 0 &&
+					Json.GetInt(state, "assistantMessages", -1) == 0 &&
+					!Json.GetBool(state, "generating", true);
+				if (clean) stableEmpty++;
+				else stableEmpty = 0;
+				if (stableEmpty >= 2)
 				{
-					has = await Cdp.EvaluateAsync("!!(window.__sagent && window.__sagent.input())", 8000);
+					Diagnostics = await ReadDiagnosticsAsync();
+					Log.Info("ChatGPT 新会话已确认：输入框可用，消息列表为空。");
+					return;
 				}
-				catch
-				{
-					has = null;
-				}
-				if (has is bool && (bool)has)
-				{
-					break;
-				}
-				await Task.Delay(500, ct);
 			}
-			Diagnostics = await ReadDiagnosticsAsync();
+			throw new TimeoutException("已点击 ChatGPT「新建聊天」，但 20 秒内未能确认空白新对话。为避免把续接任务发到旧会话，程序不会自动继续。\r\n" + await ReadDiagnosticsAsync());
+		}
+
+		private async Task DispatchMouseClickAsync(double x, double y)
+		{
+			Dictionary<string, object> move = new Dictionary<string, object>();
+			move["type"] = "mouseMoved"; move["x"] = x; move["y"] = y;
+			await Cdp.SendAsync("Input.dispatchMouseEvent", move, 8000);
+			Dictionary<string, object> down = new Dictionary<string, object>();
+			down["type"] = "mousePressed"; down["x"] = x; down["y"] = y; down["button"] = "left"; down["clickCount"] = 1;
+			await Cdp.SendAsync("Input.dispatchMouseEvent", down, 8000);
+			Dictionary<string, object> up = new Dictionary<string, object>();
+			up["type"] = "mouseReleased"; up["x"] = x; up["y"] = y; up["button"] = "left"; up["clickCount"] = 1;
+			await Cdp.SendAsync("Input.dispatchMouseEvent", up, 8000);
 		}
 
 		private async Task EnsureStartUrlAsync(CancellationToken ct)
@@ -458,6 +472,10 @@ namespace EAgentX.Engines
 				int rawTextLength = replyState == null ? 0 : Json.GetInt(replyState, "rawTextLength", 0);
 				bool generating = replyState == null || Json.GetBool(replyState, "generating", true);
 
+				if (replyState != null && Json.GetBool(replyState, "conversationLimit", false))
+				{
+					throw ConversationLimitedException(Json.GetStr(replyState, "conversationLimitReason"));
+				}
 				if (replyState != null && Json.GetBool(replyState, "rateLimit", false))
 				{
 					throw RateLimitedException();
@@ -644,6 +662,10 @@ namespace EAgentX.Engines
 				report.AppendLine("相关类名: " + classList);
 			}
 			report.AppendLine("正在生成: " + (Json.GetBool(diag, "generating", fallback: false) ? "是" : "否"));
+			Dictionary<string, object> limit = Json.Obj(Json.Get(diag, "conversationLimit"));
+			report.AppendLine("当前对话长度限制: " + (limit != null && Json.GetBool(limit, "detected", false) ? ("已检测到：" + Json.GetStr(limit, "reason")) : "未检测到"));
+			Dictionary<string, object> newChat = Json.Obj(Json.Get(diag, "newChat"));
+			report.AppendLine("新建聊天按钮: " + (newChat != null && Json.GetBool(newChat, "found", false) ? ("已找到（" + Json.GetStr(newChat, "label") + "）") : "未找到"));
 			bool login = Json.GetBool(diag, "login", fallback: false) || LooksLikeLoginUrl(Json.GetStr(diag, "url"));
 			report.AppendLine("登录状态: " + (login ? "检测到登录表单，请先登录" : "看起来已登录"));
 			return report.ToString().TrimEnd();
@@ -652,6 +674,12 @@ namespace EAgentX.Engines
 		private static RateLimitException RateLimitedException()
 		{
 			return new RateLimitException("ChatGPT 提示「消息发送过于频繁，请稍后重试」。\r\n这是网页版的账号级限流，不是程序故障。\r\n建议等 10–30 分钟再试；期间反复发送可能延长限制时间。");
+		}
+
+		private static ConversationLimitException ConversationLimitedException(string reason)
+		{
+			string detail = string.IsNullOrWhiteSpace(reason) ? "ChatGPT 明确提示当前对话已达到长度限制。" : reason.Trim();
+			return new ConversationLimitException("检测到当前 ChatGPT 对话长度已达到上限。\r\n" + detail);
 		}
 
 		private async Task<int> SetInputAsync(string text)
@@ -794,6 +822,7 @@ namespace EAgentX.Engines
 					Dictionary<string, object> state = Json.Obj(await Cdp.EvaluateAsync(
 						"window.__sagent.submitState(" + Json.Encode(text) + "," + beforeUsers + "," + beforeMessages + ")", 8000));
 					if (state == null) continue;
+					if (Json.GetBool(state, "conversationLimit", false)) throw ConversationLimitedException(Json.GetStr(state, "conversationLimitReason"));
 					if (Json.GetBool(state, "rateLimit", false)) throw RateLimitedException();
 					int users = Json.GetInt(state, "userMessages", 0);
 					int messages = Json.GetInt(state, "messages", 0);
@@ -809,6 +838,7 @@ namespace EAgentX.Engines
 					if (consecutiveEmpty >= 2) return true;
 				}
 				catch (RateLimitException) { throw; }
+				catch (ConversationLimitException) { throw; }
 				catch { }
 			}
 			return false;
@@ -910,5 +940,11 @@ namespace EAgentX.Engines
 			: base(message)
 		{
 		}
+	}
+
+	/// <summary>单个对话长度上限；与账号额度/请求频率限流严格区分。</summary>
+	internal sealed class ConversationLimitException : Exception
+	{
+		public ConversationLimitException(string message) : base(message) { }
 	}
 }

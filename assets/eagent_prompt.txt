@@ -44,23 +44,8 @@
 # powershell_tool_调用工具_识别尾_本行注释一定要完全保留
 ```
 
-### 内置 tf.exe
-客户端会将内置程序释放到 `%APPDATA%\SAgentTF\bin\tf.exe`。使用以下路径：
-```powershell
-$TF = Join-Path $env:APPDATA 'SAgentTF\bin\tf.exe'
-```
-常用命令：
-- `& $TF stat -f <文件>`：查看文件行数、字节数、编码和 BOM 信息。
-- `& $TF count -f <文件>`：统计行数。
-- `& $TF read -f <文件> -n <行> [-m <数量>]`：读取指定行。
-- `& $TF replace -f <文件> -n <行> -t '<新内容>'`：替换指定行。
-- `& $TF insert -f <文件> -n <行> -t '<内容>'`：在指定行前插入。
-- `& $TF delete -f <文件> -n <行> [-m <数量>]`：删除指定行；`-n -1` 表示最后一行。
-- `& $TF append -f <文件> --from <内容文件>`：从文件追加。
-- `& $TF create -f <文件> --parents`：创建空文件。
-- `& $TF mkdir <目录> --parents`：创建目录。
-
-行号从 1 开始；负数从文件末尾倒数；0 非法。成功输出以 `OK` 开头，并给出 `lines=N bytes=N`；退出码：0 成功、1 I/O、2 参数、3 不存在、4 锁定、5 编码、6 越界。每条命令仍须检查退出码。`tf append` 面向大文件追加；行编辑操作可能需要扫描文件。
+### 内置 tf 文件引擎
+SAgentTF 会从项目内置源码构建 tf 1.5.1，并释放到 `%APPDATA%\SAgentTF\bin\tf.exe`。正式命令、参数作用域、编码、BOM、EOL、锁和行号语义只以系统提示词末尾的 `SAGENTTF_TF_1_5_1_M3_1` 规范为准；不要引用旧版本命令记忆。使用 PowerShell 需要读取/统计/编辑文本时，直接调用该程序并检查退出码；写入大段正文优先由宿主 `tf_write` 通过 stdin 传输，不要把文件正文塞进 argv 或 here-string。读取优先指定行范围，复用已经读取的结果，避免重复 `stat`、`count` 和整文件回读。
 
 ## 4. 工具 1b：tf_write 文件写入
 **本机文件创建、完整文件写入和内容追加必须使用此工具。** 不得用 PowerShell 的 `Set-Content`、`Add-Content`、`Out-File`、`[IO.File]::WriteAllText`、`AppendAllText` 或 here-string 写文件。

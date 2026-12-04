@@ -1,0 +1,306 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "windows-ninja-release",
+      "displayName": "Windows x64 - Ninja Release",
+      "description": "IDE-neutral single-config Ninja build. Select the compiler/toolchain in CLion or launch the shell from the compiler environment.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "ON",
+        "TF_ENABLE_TESTING": "ON",
+        "TF_WARNINGS_AS_ERRORS": "OFF",
+        "TF_ENABLE_MSVC_ANALYZE": "OFF",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "windows-ninja-debug",
+      "displayName": "Windows x64 - Ninja Debug",
+      "description": "IDE-neutral single-config Ninja Debug build.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "BUILD_TESTING": "ON",
+        "TF_ENABLE_TESTING": "ON",
+        "TF_WARNINGS_AS_ERRORS": "OFF",
+        "TF_ENABLE_MSVC_ANALYZE": "OFF",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "windows-ninja-mingw-release",
+      "displayName": "Windows x64 - Ninja MinGW-w64 Release",
+      "description": "Use a native Windows MinGW-w64 GCC toolchain selected via PATH.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_COMPILER": "g++",
+        "BUILD_TESTING": "ON",
+        "TF_ENABLE_TESTING": "ON",
+        "TF_WARNINGS_AS_ERRORS": "OFF",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "windows-vs2022-release",
+      "displayName": "Windows x64 - Visual Studio 2022 Release",
+      "description": "Optional multi-config preset for Visual Studio users.",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CMAKE_CONFIGURATION_TYPES": "Debug;Release",
+        "BUILD_TESTING": "ON",
+        "TF_ENABLE_TESTING": "ON",
+        "TF_WARNINGS_AS_ERRORS": "OFF",
+        "TF_ENABLE_MSVC_ANALYZE": "OFF"
+      }
+    },
+    {
+      "name": "windows-vs2022-debug",
+      "displayName": "Windows x64 - Visual Studio 2022 Debug",
+      "description": "Optional multi-config preset for Visual Studio users.",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CMAKE_CONFIGURATION_TYPES": "Debug;Release",
+        "BUILD_TESTING": "ON",
+        "TF_ENABLE_TESTING": "ON",
+        "TF_WARNINGS_AS_ERRORS": "OFF",
+        "TF_ENABLE_MSVC_ANALYZE": "OFF"
+      }
+    },
+    {
+      "name": "linux-mingw-release",
+      "displayName": "Linux x64 - MinGW-w64 Windows Cross-build",
+      "description": "Build the Windows executable from Linux using MinGW-w64; runtime tests run on Windows CI.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "toolchainFile": "${sourceDir}/cmake/toolchains/mingw-w64-x86_64.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "ON",
+        "TF_ENABLE_TESTING": "ON",
+        "TF_WARNINGS_AS_ERRORS": "OFF",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "windows-ninja-release",
+      "displayName": "Build Windows Release (Ninja)",
+      "configurePreset": "windows-ninja-release",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "windows-ninja-debug",
+      "displayName": "Build Windows Debug (Ninja)",
+      "configurePreset": "windows-ninja-debug",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "windows-ninja-mingw-release",
+      "displayName": "Build Windows Release (MinGW-w64)",
+      "configurePreset": "windows-ninja-mingw-release",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "windows-vs2022-release",
+      "displayName": "Build Windows Release (VS 2022)",
+      "configurePreset": "windows-vs2022-release",
+      "configuration": "Release",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "windows-vs2022-debug",
+      "displayName": "Build Windows Debug (VS 2022)",
+      "configurePreset": "windows-vs2022-debug",
+      "configuration": "Debug",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "linux-mingw-release",
+      "displayName": "Cross-build Windows Release (MinGW-w64)",
+      "configurePreset": "linux-mingw-release",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "windows-ninja-quick",
+      "displayName": "Windows Ninja - Quick Tests",
+      "configurePreset": "windows-ninja-release",
+      "output": {
+        "outputOnFailure": true
+      },
+      "filter": {
+        "include": {
+          "label": "quick"
+        }
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "windows-ninja-full",
+      "displayName": "Windows Ninja - Full Tests",
+      "configurePreset": "windows-ninja-release",
+      "output": {
+        "outputOnFailure": true
+      },
+      "filter": {
+        "include": {
+          "label": "quick|full"
+        }
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "windows-vs2022-quick",
+      "displayName": "Windows VS 2022 - Quick Tests",
+      "configurePreset": "windows-vs2022-release",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      },
+      "filter": {
+        "include": {
+          "label": "quick"
+        }
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "windows-vs2022-full",
+      "displayName": "Windows VS 2022 - Full Tests",
+      "configurePreset": "windows-vs2022-release",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      },
+      "filter": {
+        "include": {
+          "label": "quick|full"
+        }
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "windows-ninja-mingw-quick",
+      "displayName": "Windows MinGW - Quick Tests",
+      "configurePreset": "windows-ninja-mingw-release",
+      "output": {
+        "outputOnFailure": true
+      },
+      "filter": {
+        "include": {
+          "label": "quick"
+        }
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "linux-mingw-metadata",
+      "displayName": "Linux MinGW Cross-build - Metadata Check",
+      "configurePreset": "linux-mingw-release",
+      "output": {
+        "outputOnFailure": true
+      },
+      "filter": {
+        "include": {
+          "label": "release"
+        }
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
+    }
+  ]
+}

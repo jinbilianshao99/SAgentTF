@@ -23,7 +23,7 @@ namespace EAgentX.Util
 
 		private static string CachedVersion;
 
-		/// <summary>形如 1.0.11：取 AssemblyVersion 后去掉末尾的 .0 修订位。</summary>
+		/// <summary>形如 1.5.0：取 AssemblyVersion 后去掉末尾的 .0 修订位。</summary>
 		public static string Version
 		{
 			get
@@ -46,7 +46,7 @@ namespace EAgentX.Util
 			}
 		}
 
-		/// <summary>形如 1.0.11.0，用于跟 exe 文件属性逐位对照。</summary>
+		/// <summary>形如 1.5.0.0，用于跟 exe 文件属性逐位对照。</summary>
 		public static string VersionFull
 		{
 			get
@@ -63,7 +63,7 @@ namespace EAgentX.Util
 			}
 		}
 
-		/// <summary>标题栏用：「SAgentTF v1.0.11」。</summary>
+		/// <summary>标题栏用：「SAgentTF v1.5.0」。</summary>
 		public static string TitleLine
 		{
 			get { return Name + " v" + Version; }

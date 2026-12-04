@@ -18,8 +18,11 @@ namespace EAgentX.Core
 	public static class PromptBuilder
 	{
 		private const string ResourceName = "eagent_prompt.txt";
+		private const string TfPromptResourceName = "tf_prompt.txt";
+		private const string TfPromptMarker = "SAGENTTF_TF_1_5_1_M3_1";
 
 		private static readonly object CacheGate = new object();
+		private static string CachedTfPrompt;
 
 		private const string PersonaResource = "prompt_personas.txt";
 
@@ -76,6 +79,8 @@ namespace EAgentX.Core
 				// 使用独立版本标记，确保升级后会补入新协议，不因旧章节标题相同而漏更新。
 				if (custom.IndexOf(ToolMarkerProtocolMarker, StringComparison.OrdinalIgnoreCase) < 0)
 					custom += ToolBridgeRules;
+				if (custom.IndexOf(TfPromptMarker, StringComparison.OrdinalIgnoreCase) < 0)
+					custom += LoadTfPrompt();
 				return custom;
 			}
 			return BuiltIn(s);
@@ -97,7 +102,7 @@ namespace EAgentX.Core
 			{
 				prompt = WithoutTools(prompt);
 			}
-			return prompt;
+			return prompt + LoadTfPrompt();
 		}
 
 		/// <summary>关闭 4 个扩展工具时，把 EAgent 提示词里的工具 2–5 段落去掉，避免模型调用被宿主拒绝。</summary>
@@ -112,6 +117,32 @@ namespace EAgentX.Core
 			return prompt.Substring(0, start) +
 				"（本客户端已在设置里关闭截图 / 上传 / 鼠标 / 键盘工具，只能使用 PowerShell 或 tf_write。）\r\n\r\n" +
 				prompt.Substring(end);
+		}
+
+		private static string LoadTfPrompt()
+		{
+			string cached = CachedTfPrompt;
+			if (cached != null) return cached;
+			lock (CacheGate)
+			{
+				if (CachedTfPrompt != null) return CachedTfPrompt;
+				try
+				{
+					using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(TfPromptResourceName))
+					{
+						if (stream != null)
+						{
+							using (StreamReader reader = new StreamReader(stream, Encoding.UTF8, true))
+								CachedTfPrompt = reader.ReadToEnd();
+						}
+					}
+				}
+				catch { CachedTfPrompt = null; }
+				if (string.IsNullOrWhiteSpace(CachedTfPrompt))
+					CachedTfPrompt = "\r\n\r\n## tf 1.5.1 文件工具补充规范\r\n" + TfPromptMarker + "\r\n" +
+						"本机文件必须通过内嵌 tf 1.5.1 操作；检查退出码和写入回执。不要猜测 GBK 编码；默认 UTF-8。大文件按需读取指定范围，避免整文件回显。\r\n";
+				return CachedTfPrompt;
+			}
 		}
 
 		/// <summary>加载十套口语化人设变体（内嵌资源）。</summary>
@@ -350,8 +381,44 @@ namespace EAgentX.Core
 			string workDir = (s == null) ? "系统提示词中给出的工作目录" : WorkDir(s);
 			return "\r\n【本轮实际执行方式（优先级最高）】\r\n" +
 				"你不需要 ChatGPT 原生工具/function calling。SAgentTF 桌面程序会解析你普通回复中的代码围栏并执行：```tf_write 是本机文件写入调用，```powershell_tool 是本机命令调用。不要回答‘当前会话没有向我开放本机工具’或让用户切换会话。\r\n" +
-				"当前工作目录：" + workDir + "。用户要求本机创建/修改文件时，直接输出一个完整 ```tf_write 块：第一行头标记 # tf_write_调用工具_识别头_本行注释一定要完全保留，第二行 path=\"绝对路径\" mode=overwrite，随后是完整文件正文，最后一行尾标记 # tf_write_调用工具_识别尾_本行注释一定要完全保留；本轮只输出一个可执行块。\r\n" +
+				"当前工作目录：" + workDir + "。内嵌文件工具版本固定为 tf 1.5.1；命令细节以系统提示词末尾的 SAGENTTF_TF_1_5_1_M3_1 规范为准。用户要求本机创建/修改文件时，直接输出一个完整 ```tf_write 块：第一行头标记 # tf_write_调用工具_识别头_本行注释一定要完全保留，第二行 path=\"绝对路径\" mode=overwrite，随后是完整文件正文，最后一行尾标记 # tf_write_调用工具_识别尾_本行注释一定要完全保留；本轮只输出一个可执行块。\r\n" +
 				"宿主执行后会把成功/失败回执发回给你。现在直接执行用户任务，不要只给计划、下载链接或免责声明。";
+		}
+
+		/// <summary>
+		/// 单个 ChatGPT 对话达到长度上限后，在已点击并确认新会话为空的前提下续接任务。
+		/// 只携带有界本地记录；强调对已完成副作用先核实、不盲目重放。
+		/// </summary>
+		public static string ConversationLimitContinuation(Settings settings, string originalTask, string transcriptTail, string pendingOutbound, string reason)
+		{
+			StringBuilder sb = new StringBuilder();
+			sb.AppendLine("【SAgentTF 跨会话任务续接】");
+			sb.AppendLine(System(settings));
+			sb.AppendLine("【会话切换原因】当前单个 ChatGPT 对话达到长度上限。宿主已经点击页面「新建聊天」按钮，并验证新对话的消息列表为空、输入框可用；这不是账号额度或请求频率限流。");
+			if (!string.IsNullOrWhiteSpace(reason)) sb.AppendLine("页面提示摘录：" + reason.Trim());
+			sb.AppendLine();
+			sb.AppendLine("【用户原始任务（最高优先级，继续完成它）】");
+			sb.AppendLine(originalTask ?? "");
+			sb.AppendLine();
+			sb.AppendLine("【本地会话记录最近片段（来自宿主本地 transcript，不是模型记忆）】");
+			sb.AppendLine(string.IsNullOrWhiteSpace(transcriptTail) ? "（没有可用记录）" : transcriptTail);
+			string pending = (pendingOutbound ?? "").Trim();
+			if (pending.Length > 0 && pending.IndexOf("==================== 系统设定", StringComparison.Ordinal) < 0)
+			{
+				if (pending.Length > 5000) pending = pending.Substring(pending.Length - 5000);
+				sb.AppendLine();
+				sb.AppendLine("【切换前宿主准备发送的最后一条指令/回执（供理解状态，不代表已执行）】");
+				sb.AppendLine(pending);
+			}
+			sb.AppendLine();
+			sb.AppendLine("【续接规则】");
+			sb.AppendLine("1. 先根据本地记录重建当前状态，再从尚未完成的部分继续；不要从头重做整个任务。");
+			sb.AppendLine("2. 记录中明确出现宿主成功回执的操作视为已完成，不得盲目重复；如结果不确定，先只读检查外部状态，再决定是否重试。");
+			sb.AppendLine("3. 不要把‘已发出请求’等同于‘操作已成功’；邮件发送、文件覆盖、上传、点击提交等副作用必须依据回执或状态核实。");
+			sb.AppendLine("4. 继续遵守当前工具协议：每轮最多一个可执行工具块，等待宿主真实回执；缺少必要信息才请求用户输入；完成并验证后输出 [TASK_DONE]。");
+			sb.AppendLine("5. 不要再次尝试解释旧会话限制，不要要求用户手动复制历史；直接继续原始任务。");
+			sb.AppendLine("现在先简短确认你从记录中识别到的未完成事项，然后立即执行下一步。");
+			return sb.ToString();
 		}
 
 		// 回喂文案也做多版本，避免每轮都是一模一样的固定句子。

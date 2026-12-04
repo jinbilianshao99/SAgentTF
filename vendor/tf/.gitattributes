@@ -1,0 +1,10 @@
+* text=auto eol=lf
+
+# Windows batch files must keep CRLF
+*.bat text eol=crlf
+
+# PowerShell scripts carry a UTF-8 BOM for Windows PowerShell 5.1; keep bytes intact
+*.ps1 binary
+
+# Markdown should stay LF
+*.md text eol=lf

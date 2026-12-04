@@ -3,9 +3,9 @@
   try {
     var CFG = __CFG__;
     var old = window.__sagent;
-    if (old && old.v === 16) { old.cfg = CFG; return 'ok'; }
+    if (old && old.v === 18) { old.cfg = CFG; return 'ok'; }
 
-    var E = { v: 16, cfg: CFG, _cacheNode: null, _cacheRaw: null, _cacheText: '', _baselineAssistant: null, _baselineAssistantCount: 0, _baselineAssistantText: '', _lastSentText: '', _lastAssistantSource: 'none' };
+    var E = { v: 18, cfg: CFG, _cacheNode: null, _cacheRaw: null, _cacheText: '', _baselineAssistant: null, _baselineAssistantCount: 0, _baselineAssistantText: '', _baselineMainText: '', _lastSentText: '', _lastAssistantSource: 'none' };
 
     E.all = function (selector, root) {
       if (!selector) return [];
@@ -420,6 +420,7 @@
       var body = fresh && last ? E.assistantContent(last) : null;
       var text = body ? E.serializeCached(body) : '';
       var actions = last ? E.all('button, [role="button"]', last).length : 0;
+      var limit = E.conversationLimit();
       return {
         has: !!(body && text.length > 0),
         text: text,
@@ -431,7 +432,9 @@
         replyTag: last ? String(last.tagName || '') : '',
         fresh: fresh,
         generating: E.generating(),
-        rateLimit: E.rateLimit()
+        rateLimit: E.rateLimit(),
+        conversationLimit: limit.detected,
+        conversationLimitReason: limit.reason
       };
     };
 
@@ -480,12 +483,15 @@
     E.submitState = function (text, beforeUsers, beforeMessages) {
       var state = E.inputState();
       var users = E.userMessages();
+      var limit = E.conversationLimit();
       return {
         messages: E.messageNodes().length,
         userMessages: users.length,
         submitted: E.userSent(text, beforeUsers),
         generating: E.generating(),
         rateLimit: E.rateLimit(),
+        conversationLimit: limit.detected,
+        conversationLimitReason: limit.reason,
         inputFound: state.found,
         inputEmpty: state.empty,
         inputMatches: E.inputMatches(text),
@@ -503,6 +509,8 @@
       E._baselineAssistant = assistants.length ? assistants[assistants.length - 1] : null;
       E._baselineAssistantCount = assistants.length;
       E._baselineAssistantText = E._baselineAssistant ? String(E._baselineAssistant.innerText || E._baselineAssistant.textContent || '') : '';
+      var main = E.first('main, [role="main"]');
+      E._baselineMainText = main ? E.norm(main.innerText || main.textContent || '').slice(-1800) : '';
       return {
         count: assistants.length,
         assistantCount: assistants.length,
@@ -511,6 +519,123 @@
         inputLength: state.length,
         inputFound: state.found,
         sample: assistants.length ? String(assistants[assistants.length - 1].innerText || '').slice(-160) : ''
+      };
+    };
+
+    // 只识别“当前单个对话长度已满”的明确提示；账号额度、请求频率限制不属于此类。
+    E.conversationLimit = function () {
+      var patterns = [
+        /this conversation is getting too long/i,
+        /this conversation is too long to continue/i,
+        /this (?:chat|conversation) has reached (?:its|the) maximum length/i,
+        /you(?:'|’)ve reached the maximum length for this conversation/i,
+        /(?:maximum length|maximum size) for this conversation/i,
+        /this conversation has reached (?:its|the) (?:maximum )?(?:length|limit)/i,
+        /conversation is full[\s\S]{0,100}start a new chat/i,
+        /start a new chat to continue/i,
+        /start a new conversation to continue/i,
+        /当前(?:会话|对话|聊天).{0,16}(?:达到|已达|超过).{0,16}(?:长度上限|最大长度|消息上限|长度限制)/,
+        /(?:此|该)(?:会话|对话|聊天).{0,16}(?:已达到|达到).{0,16}(?:最大长度|长度上限|消息上限)/,
+        /(?:您|你)?(?:已达到|达到了).{0,12}(?:此|当前|本次)(?:会话|对话|聊天).{0,16}(?:最大长度|长度上限|消息上限)/,
+        /(?:请|需要)(?:开始|新建|开启)新(?:聊天|对话).{0,12}(?:继续|接着)/,
+        /对话太长.{0,24}(?:新建|开始)新(?:聊天|对话)/
+      ];
+      var candidates = [];
+      var assistants = E.assistantMessages();
+      if (assistants.length) {
+        var latest = assistants[assistants.length - 1];
+        var latestRaw = String(latest.innerText || latest.textContent || '');
+        var isNewAssistant = !E._baselineAssistant || latest !== E._baselineAssistant || latestRaw !== E._baselineAssistantText;
+        if (isNewAssistant) candidates.push(latestRaw);
+      }
+      var notices = E.all('[role="alert"], [role="dialog"], [data-testid*="toast"], [data-testid*="notice"], [data-state="open"]');
+      for (var i = 0; i < notices.length && i < 12; i++) {
+        if (E.vis(notices[i])) candidates.push(String(notices[i].innerText || notices[i].textContent || ''));
+      }
+      // 某些版本把限制提示放在主区域末尾而非 assistant 节点中；只检查很短的页面尾部。
+      var main = E.first('main, [role="main"]');
+      if (main) {
+        var mainText = E.norm(main.innerText || main.textContent || '');
+        var baseline = E._baselineMainText || '';
+        var delta = '';
+        if (baseline) {
+          var baselineAt = mainText.lastIndexOf(baseline);
+          // 仅当发送前快照仍能在当前主区域中定位时，才把其后的内容视为增量。
+          // 若页面虚拟列表重排/裁剪导致快照消失，不回退扫描旧历史尾部，避免误触发新会话。
+          if (baselineAt >= 0) delta = mainText.substring(baselineAt + baseline.length);
+        }
+        // 用户刚发送的正文也会进入 main；若用户正在讨论这些错误文案，不能把自己的输入当成平台限制提示。
+        var sentText = E.norm(E._lastSentText || '');
+        if (delta && sentText) {
+          var sentAt = delta.lastIndexOf(sentText);
+          if (sentAt >= 0) delta = delta.substring(sentAt + sentText.length);
+        }
+        if (delta) candidates.push(delta.slice(-1800));
+      }
+      for (var c = 0; c < candidates.length; c++) {
+        var text = E.norm(candidates[c]).slice(-2400);
+        if (!text) continue;
+        for (var p = 0; p < patterns.length; p++) {
+          if (patterns[p].test(text)) return { detected: true, reason: text.slice(-420) };
+        }
+      }
+      return { detected: false, reason: '' };
+    };
+
+    E.newChatPoint = function () {
+      var selectors = [
+        'button[data-testid="create-new-chat-button"]',
+        '[role="button"][data-testid="create-new-chat-button"]',
+        'a[data-testid="create-new-chat-button"]',
+        'button[aria-label*="New chat" i]',
+        'button[aria-label*="New conversation" i]',
+        'button[aria-label*="新建聊天"]',
+        'button[aria-label*="新建对话"]',
+        'button[aria-label*="新聊天"]',
+        'a[aria-label*="New chat" i]',
+        'a[aria-label*="新建聊天"]'
+      ];
+      for (var i = 0; i < selectors.length; i++) {
+        var el = E.first(selectors[i]);
+        if (!el) continue;
+        var disabled = !!el.disabled || el.getAttribute('aria-disabled') === 'true';
+        var rect = el.getBoundingClientRect();
+        if (!disabled && rect.width >= 4 && rect.height >= 4) {
+          return {
+            found: true,
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+            label: (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || 'New chat').replace(/\s+/g, ' ').trim().slice(0, 80),
+            selector: selectors[i],
+            testid: el.getAttribute('data-testid') || ''
+          };
+        }
+      }
+      // 兼容 data-testid 变化：按可见可点击元素的明确标签匹配，避免误点普通导航项。
+      var nodes = E.all('button, [role="button"], a');
+      for (var n = 0; n < nodes.length; n++) {
+        var node = nodes[n];
+        if (!E.vis(node) || node.disabled || node.getAttribute('aria-disabled') === 'true') continue;
+        var label = E.norm((node.getAttribute('aria-label') || '') + ' ' + (node.getAttribute('title') || '') + ' ' + (node.innerText || ''));
+        if (!/^(new chat|new conversation|新建聊天|新建对话|新聊天|开始新聊天)$/i.test(label)) continue;
+        var box = node.getBoundingClientRect();
+        return { found: true, x: box.left + box.width / 2, y: box.top + box.height / 2, label: label.slice(0, 80), selector: 'text-label', testid: node.getAttribute('data-testid') || '' };
+      }
+      return { found: false, reason: '未找到可见且启用的 ChatGPT 新建聊天按钮。' };
+    };
+
+    E.conversationState = function () {
+      var input = E.inputState();
+      var assistants = E.assistantMessages();
+      var users = E.userMessages();
+      return {
+        url: location.href,
+        inputFound: input.found,
+        inputLength: input.length,
+        messages: E.messageNodes().length,
+        userMessages: users.length,
+        assistantMessages: assistants.length,
+        generating: E.generating()
       };
     };
 
@@ -562,6 +687,8 @@
         userMessages: users.length,
         messages: E.messageNodes().length,
         generating: E.generating(),
+        conversationLimit: E.conversationLimit(),
+        newChat: E.newChatPoint(),
         login: !!document.querySelector('input[type="password"]'),
         buttons: E.buttons(),
         classes: E.classes(),

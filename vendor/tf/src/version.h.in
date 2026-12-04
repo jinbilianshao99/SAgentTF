@@ -1,0 +1,3 @@
+#pragma once
+
+#define TF_VERSION_STRING "@PROJECT_VERSION@"

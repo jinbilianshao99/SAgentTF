@@ -1,0 +1,39 @@
+# Build output
+/build/
+/cmake-build-*/
+/out/
+
+# Per-developer CMake preset overrides
+/CMakeUserPresets.json
+
+# Binary and compiler artifacts
+*.exe
+*.dll
+*.pdb
+*.obj
+*.lib
+*.ilk
+*.exp
+
+# IDE local state
+/.idea/
+/.vs/
+*.user
+*.sln
+*.vcxproj*
+
+# Test scratch directories
+/_t/
+/_deep/
+/_docs/
+/_bench/
+/_smoke/
+/_p/
+__pycache__/
+*.pyc
+
+# Local logs and temporary files
+*.log
+*.tmp
+_tok*
+_*/

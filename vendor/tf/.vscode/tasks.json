@@ -1,0 +1,95 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "tf: Build Release (CMake preset)",
+      "type": "process",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "--preset",
+        "windows-ninja-release",
+        "--parallel"
+      ],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": [
+        "$msCompile"
+      ]
+    },
+    {
+      "label": "tf: CTest Quick",
+      "type": "process",
+      "command": "ctest",
+      "args": [
+        "--preset",
+        "windows-ninja-quick"
+      ],
+      "dependsOn": "tf: Build Release (CMake preset)",
+      "problemMatcher": []
+    },
+    {
+      "label": "tf: CTest Full",
+      "type": "process",
+      "command": "ctest",
+      "args": [
+        "--preset",
+        "windows-ninja-full"
+      ],
+      "dependsOn": "tf: Build Release (CMake preset)",
+      "problemMatcher": []
+    },
+    {
+      "label": "tf: Build MinGW Release",
+      "type": "process",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "--preset",
+        "windows-ninja-mingw-release",
+        "--parallel"
+      ],
+      "problemMatcher": [
+        "$gcc"
+      ]
+    },
+    {
+      "label": "tf: CTest MinGW Quick",
+      "type": "process",
+      "command": "ctest",
+      "args": [
+        "--preset",
+        "windows-ninja-mingw-quick"
+      ],
+      "dependsOn": "tf: Build MinGW Release",
+      "problemMatcher": []
+    },
+    {
+      "label": "tf: Cross-build Windows Release (Linux + MinGW-w64)",
+      "type": "process",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "--preset",
+        "linux-mingw-release",
+        "--parallel"
+      ],
+      "problemMatcher": [
+        "$gcc"
+      ]
+    },
+    {
+      "label": "tf: Verify cross-build metadata (Linux)",
+      "type": "process",
+      "command": "ctest",
+      "args": [
+        "--preset",
+        "linux-mingw-metadata"
+      ],
+      "dependsOn": "tf: Cross-build Windows Release (Linux + MinGW-w64)",
+      "problemMatcher": []
+    }
+  ]
+}

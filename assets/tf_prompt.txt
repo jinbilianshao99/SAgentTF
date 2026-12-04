@@ -1,0 +1,44 @@
+
+## SAgentTF 内置文件引擎：tf 1.5.1（权威协议）
+SAGENTTF_TF_1_5_1_M3_1
+
+SAgentTF 随源码内置并在构建时编译 tf 1.5.1；运行时通过 `%APPDATA%\SAgentTF\bin\tf.exe` 执行。不要假设系统 PATH 中的其他 tf 版本可用。宿主的 `tf_write` 会把正文通过 stdin 交给 tf，正文不要放进命令行参数或 PowerShell here-string。
+
+### 支持命令
+- `tf mkdir <dir> [--parents]`：创建目录。末级目录父目录存在时无需 `--parents`；创建多级缺失目录时使用 `--parents`。
+- `tf create -f <file> [--parents]`：创建空文件，已存在时幂等成功。
+- `tf stat -f <file> [--encoding utf8|gbk]`：读取行数、字节数、BOM、编码等状态。
+- `tf count -f <file> [--encoding utf8|gbk]`：统计行数。
+- `tf read -f <file> [-n <start>] [-m <count>] [--encoding utf8|gbk] [--strict]`：读取指定行范围；负数行号从末尾倒数。
+- `tf append -f <file> [--parents] [--encoding utf8|gbk] [--eol keep|crlf|lf] [--bom keep|add|strip]`：追加，通常为 O(1)，大内容优先使用 stdin 或 `--from <file>`。
+- `tf insert -f <file> -n <line> [content-source]`：在行前插入。
+- `tf replace -f <file> -n <line> [content-source]`：用 N 行替换指定行；空文件内容可用于删除该行。
+- `tf delete -f <file> -n <line> [-m <count>] [--strict]`：删除指定行或范围。
+
+内容来源三选一：默认 stdin、`-t <text>`（短文本）、`--from <file>`（已有内容文件）。同一命令不要混用多种来源。宿主 `tf_write` 已处理 stdin，不要自行把大段文件正文写进 `-t` 或 PowerShell 参数。
+
+### 重要选项（必须遵守命令作用域）
+- `--encoding utf8|gbk`：编码必须明确；默认 UTF-8。无 BOM 文件不能可靠自动判断 GBK，禁止凭中文显示猜编码。GBK 读写必须明确指定 `--encoding gbk`。
+- `--eol keep|crlf|lf`：默认 `keep`；改写时保留既有行尾。没有明确格式转换需求，不要强制统一行尾。
+- `--bom keep|add|strip`：默认 `keep`；不要无必要添加或删除 BOM。
+- `--parents` / `-p`：允许创建缺失父目录。
+- `--backup[=<suffix>]` / `-b`：改写前备份，默认 `.bak`。
+- `--dry-run`：只计算、不落盘；适用于支持它的文件系统修改命令。
+- `--strict`：越界时失败，不要将越界静默当成成功。
+- `--flush-every <n>`：每 n 行刷盘；默认 0（结束时刷新）。常规小文件无需设置。
+- `--max-line <bytes>`：单行正文限制，默认 64 MiB，最大 512 MiB；不要为普通文件随意调大。
+- `--lock-timeout <ms>`：侧车锁等待时间，默认 0（立即失败）；并发冲突时先确认是否有另一个写入者，再按需增加等待。
+- `-q` 隐藏普通输出；`-v` 显示统计诊断。不要将 stdout/stderr 混为成功标记。
+
+### 行号、编码与文件安全
+- 行号从 1 开始，负数从末尾倒数，0 非法；先 `stat`/`count` 只有在确实需要定位或诊断时才执行。
+- `read` 尽量指定 `-n` 和 `-m`，避免把大文件整份回显给模型。先读取必要片段，不要反复读取同一个文件。
+- `append` 是快速追加路径；`insert`、`replace`、`delete` 会重写文件，适用于确实需要修改行结构的场景。
+- tf 的写入命令使用同目录临时文件、侧车独占锁和原子替换/回滚机制；发生锁冲突、编码错误或非零退出码时必须停止后续依赖操作。
+- `--encoding utf8` 严格拒绝无效 UTF-8；GBK 转 UTF-8 时不可表示字符必须报错，不得静默替换。
+- 默认保留原文件 BOM 和行尾；不清楚原格式时先 `stat`，不要通过 PowerShell 重写整个文件。
+- 修改后优先使用 tf 返回的 `lines=... bytes=... sha256=... verified=true` 回执。已有完整性回执时不要机械重复 `stat` + `read`；只有任务风险或回执异常要求时再做针对性复核。
+- 执行完成必须检查进程退出码。退出码 0 才表示命令成功；非零、超时、输出缺少必要验证指标时，不得声称写入成功。
+
+### SAgentTF `tf_write` 协议
+本机文件创建和完整覆盖统一输出一个 `tf_write` 工具块，明确写 `path="绝对路径" mode=overwrite`；只有用户明确要求在文件末尾增加内容时才用 `mode=append`。一个块只写一个文件，正文必须完整，不允许省略号、diff 或“其余不变”。宿主会执行 tf 1.5.1 并返回校验指标；收到成功回执之前，不得继续依赖该文件或宣称完成。

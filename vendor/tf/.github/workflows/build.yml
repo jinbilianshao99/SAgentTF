@@ -1,0 +1,89 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-ninja-msvc:
+    name: Windows / Ninja / MSVC
+    runs-on: windows-2022
+    timeout-minutes: 50
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Initialize MSVC Build Tools environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Configure (shared Ninja preset)
+        run: cmake --preset windows-ninja-release -DTF_ENABLE_MSVC_ANALYZE=ON
+
+      - name: Build Release
+        run: cmake --build --preset windows-ninja-release --parallel
+
+      - name: Run quick tests
+        if: github.event_name != 'workflow_dispatch'
+        run: ctest --preset windows-ninja-quick
+
+      - name: Run full tests
+        if: github.event_name == 'workflow_dispatch'
+        run: ctest --preset windows-ninja-full
+
+      - name: Create binary package
+        run: cpack --config out/build/windows-ninja-release/CPackConfig.cmake -B out/packages
+
+      - name: Create source package
+        run: python scripts/package_source.py
+
+      - name: Upload Windows packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: tf-windows-and-source
+          path: |
+            out/packages/tf-*-windows-x64.zip
+            out/packages/tf-*-source.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  linux-mingw-cross-build:
+    name: Linux / MinGW-w64 cross-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install cross compiler and Ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build mingw-w64
+
+      - name: Configure Windows target
+        run: cmake --preset linux-mingw-release
+
+      - name: Build Windows executable
+        run: cmake --build --preset linux-mingw-release --parallel
+
+      - name: Verify release metadata tests
+        run: ctest --test-dir out/build/linux-mingw-release --output-on-failure -L release
+
+      - name: Upload cross-compiled executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: tf-windows-x64-mingw-cross-build
+          path: out/build/linux-mingw-release/tf.exe
+          if-no-files-found: error
+          retention-days: 14

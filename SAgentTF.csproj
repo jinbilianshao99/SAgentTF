@@ -28,8 +28,16 @@
     <EmbeddedResource Include="assets\skill_zip.zip" LogicalName="skills.zip" />
     <EmbeddedResource Include="assets\eagent_prompt.txt" LogicalName="eagent_prompt.txt" />
     <EmbeddedResource Include="assets\prompt_personas.txt" LogicalName="prompt_personas.txt" />
-    <EmbeddedResource Include="assets\tf.exe" LogicalName="tf.exe" />
+    <EmbeddedResource Include="assets\tf_prompt.txt" LogicalName="tf_prompt.txt" />
     <EmbeddedResource Include="assets\sagent_helper.js" LogicalName="sagent_helper.js" />
   </ItemGroup>
 
+  <!-- tf 1.5.1 is built from vendor/tf for real builds and then embedded. Never make IDE DesignTimeBuild depend on C++ tools. -->
+  <Target Name="EnsureEmbeddedTfVersion" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true' and '$(SkipTfBuild)' != 'true'">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\tools\build_tf.ps1&quot;" />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)\assets\tf.exe')" Text="tf 1.5.1 was not built: assets\tf.exe is missing." />
+    <ItemGroup>
+      <EmbeddedResource Include="$(MSBuildProjectDirectory)\assets\tf.exe" LogicalName="tf.exe" />
+    </ItemGroup>
+  </Target>
 </Project>

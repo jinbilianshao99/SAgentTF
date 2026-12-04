@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 
 namespace EAgentX.Util
@@ -58,6 +58,9 @@ namespace EAgentX.Util
 		/// <summary>限流后首次等待的秒数，之后按 2 倍递增（每次最多 30 分钟）。</summary>
 		public int RateLimitWaitSec { get; set; }
 
+		/// <summary>网页对话达到会话长度上限时，自动点击 ChatGPT 新建聊天并用本地记录续接任务。</summary>
+		public bool AutoNewChatOnLimit { get; set; }
+
 		public bool AutoApprove { get; set; }
 
 		public Selectors Sel { get; set; }
@@ -109,6 +112,7 @@ namespace EAgentX.Util
 			StealthFlags = true;
 			RateLimitRetries = 2;
 			RateLimitWaitSec = 60;
+			AutoNewChatOnLimit = true;
 			AutoApprove = false;
 			Sel = new Selectors();
 		}
@@ -158,6 +162,7 @@ namespace EAgentX.Util
 			copy.StealthFlags = StealthFlags;
 			copy.RateLimitRetries = RateLimitRetries;
 			copy.RateLimitWaitSec = RateLimitWaitSec;
+			copy.AutoNewChatOnLimit = AutoNewChatOnLimit;
 			copy.AutoApprove = AutoApprove;
 			copy.Sel = ((Sel == null) ? new Selectors() : Sel.Clone());
 			return copy;

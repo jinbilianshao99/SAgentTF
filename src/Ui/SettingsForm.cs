@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
@@ -50,6 +50,7 @@ namespace EAgentX.Ui
 		private NumericUpDown RateLimitRetriesBox;
 
 		private NumericUpDown RateLimitWaitBox;
+		private CheckBox AutoNewChatBox;
 
 		private CheckBox AutoApproveBox;
 
@@ -175,6 +176,16 @@ namespace EAgentX.Ui
 			rateLimitHint.MaximumSize = Ui.Sz(520, 0);
 			rateLimitHint.AutoSize = true;
 			AddFullWidthRow(basicTable, rateLimitHint);
+
+			AutoNewChatBox = new ModernCheckBox();
+			AutoNewChatBox.Text = "检测到当前对话达到长度上限时，自动点击 ChatGPT「新建聊天」并续接任务";
+			Theme.StyleCheck(AutoNewChatBox);
+			AutoNewChatBox.AutoSize = true;
+			AddRow(basicTable, "会话连续性", AutoNewChatBox, 34);
+			Label newChatHint = Theme.Label("只处理单个对话长度限制；账号额度、请求频率限制不会通过新建聊天绕过。续接时会把本地会话记录的最近内容带入新对话。", Theme.UiFontSmall, Theme.Dim);
+			newChatHint.MaximumSize = Ui.Sz(520, 0);
+			newChatHint.AutoSize = true;
+			AddFullWidthRow(basicTable, newChatHint);
 
 			AddSectionRow(basicTable, "权限与浏览器");
 			AutoApproveBox = new ModernCheckBox();
@@ -482,6 +493,7 @@ namespace EAgentX.Ui
 			MaxIntervalBox.Value = S.SendIntervalMaxSec;
 			RateLimitRetriesBox.Value = S.RateLimitRetries;
 			RateLimitWaitBox.Value = S.RateLimitWaitSec;
+			AutoNewChatBox.Checked = S.AutoNewChatOnLimit;
 			AutoApproveBox.Checked = S.AutoApprove;
 			EnableToolsBox.Checked = S.EnableTools;
 			EmbedBrowserBox.Checked = S.EmbedBrowser;
@@ -560,6 +572,7 @@ namespace EAgentX.Ui
 			S.SendIntervalMaxSec = (int)MaxIntervalBox.Value;
 			S.RateLimitRetries = (int)RateLimitRetriesBox.Value;
 			S.RateLimitWaitSec = (int)RateLimitWaitBox.Value;
+			S.AutoNewChatOnLimit = AutoNewChatBox.Checked;
 			S.AutoApprove = AutoApproveBox.Checked;
 			S.EnableTools = EnableToolsBox.Checked;
 			S.EmbedBrowser = EmbedBrowserBox.Checked;

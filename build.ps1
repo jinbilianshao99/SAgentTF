@@ -20,7 +20,9 @@
 [CmdletBinding()]
 param(
     [string]$Csc,
+    [string]$CxxCompiler,
     [switch]$NoDownload,
+    [switch]$SkipTfBuild,
     [string]$Configuration = "Release"
 )
 
@@ -33,6 +35,22 @@ $exeOut = Join-Path $distDir "SAgentTF.exe"
 
 function Write-Step($text) { Write-Host "==> $text" -ForegroundColor Cyan }
 function Write-Ok($text) { Write-Host "    $text" -ForegroundColor Green }
+
+# ---------- 0. 从内置源码构建并校验 tf 1.5.1 ----------
+$tfBuildScript = Join-Path $root "tools\build_tf.ps1"
+$tfExe = Join-Path $root "assets\tf.exe"
+if (-not $SkipTfBuild) {
+    if (-not (Test-Path $tfBuildScript)) { throw "缺少 tools\build_tf.ps1，无法从 vendor\tf 构建 tf 1.5.1" }
+    Write-Step "构建/校验内置 tf 1.5.1"
+    $tfArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $tfBuildScript)
+    if ($CxxCompiler) { $tfArgs += @("-CxxCompiler", $CxxCompiler) }
+    & powershell @tfArgs
+    if ($LASTEXITCODE -ne 0) { throw "tf 1.5.1 构建失败（exit $LASTEXITCODE）" }
+}
+if (-not (Test-Path $tfExe)) { throw "缺少 assets\tf.exe；请运行 tools\build_tf.ps1" }
+$tfVersionText = (& $tfExe --version 2>&1 | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or $tfVersionText -ne "tf 1.5.1") { throw "内嵌 tf 版本必须为 tf 1.5.1，实际：$tfVersionText" }
+Write-Ok "内嵌 tf 版本：$tfVersionText"
 
 # ---------- 1. 找编译器 ----------
 function Find-VsCsc {
@@ -145,14 +163,13 @@ $skillsZip = Join-Path $root "assets\skill_zip.zip"
 if (-not (Test-Path $skillsZip)) { throw "缺少 assets\skill_zip.zip（26 个技能的内嵌包）" }
 $promptFile = Join-Path $root "assets\eagent_prompt.txt"
 if (-not (Test-Path $promptFile)) { throw "缺少 assets\eagent_prompt.txt（EAgent 内置提示词）" }
-$tfExe = Join-Path $root "assets\tf.exe"
-if (-not (Test-Path $tfExe)) { throw "缺少 assets\tf.exe（tf 行编辑器，用于绕开 PowerShell 字数限制）" }
 $helperJs = Join-Path $root "assets\sagent_helper.js"
 if (-not (Test-Path $helperJs)) { throw "缺少 assets\sagent_helper.js（ChatGPT 网页 DOM 适配脚本）" }
 $resources = @(
     "/resource:" + $skillsZip + ",skills.zip"
     "/resource:" + $promptFile + ",eagent_prompt.txt"
     "/resource:" + (Join-Path $root "assets\prompt_personas.txt") + ",prompt_personas.txt"
+    "/resource:" + (Join-Path $root "assets\tf_prompt.txt") + ",tf_prompt.txt"
     "/resource:" + $tfExe + ",tf.exe"
     "/resource:" + $helperJs + ",sagent_helper.js"
 )
